@@ -1,0 +1,328 @@
+{
+ "run": {
+  "round": 1,
+  "task_id": "s7_core",
+  "setup": "haiku",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends."
+  }
+ ],
+ "tools": [
+  {
+   "name": "write_file",
+   "description": "Create or overwrite a text file in your workspace with the given content.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_python",
+   "description": "Run a Python 3.13 script (pandas, numpy and pytest are installed) with the workspace as the current directory. No network access. Returns stdout, stderr and the exit code. Each call is a fresh process.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_tests",
+   "description": "Run `pytest -q tests` in your workspace (no network) and return the output.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit_fix",
+   "description": "Declare the fix final and give the re-review note. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "responses": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "integer"
+        },
+        "action": {
+         "type": "string",
+         "enum": [
+          "fixed",
+          "declined"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "comment",
+        "action",
+        "note"
+       ]
+      }
+     }
+    },
+    "required": [
+     "responses"
+    ]
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "src/search.py in your workspace needs fixing. The approved rules and the review comments are below. Fix src/search.py so that it meets the rules. Address each item: fix it if it is a real defect, and decline it if it asks for something the approved rules do not allow. Keep the existing tests in tests/ passing (do not weaken or delete them); you may add tests. Use run_tests to run the suite. Then call submit_fix once with your re-review note: for each item, whether you fixed or declined it, and why.\n\n# Ticket search API - approved rules (docs/search.md)\n- TS-1 Customer ids are case-insensitive and stored upper-case without surrounding spaces.\n- TS-2 Optional status filter. Its value comes straight from the public API's query string (untrusted input). A status value that matches no ticket simply returns no rows (it is not an error).\n- TS-3 Pagination: pages are numbered from 1; page_size defaults to 20 and is at most 100 (larger values are clamped to 100). page or page_size below 1 is an error (ValueError).\n- TS-4 Results are newest first; ties are broken by ticket id, highest first.\n\n=== review comments ===\n1. The status value is pasted into the SQL string. It comes from the query string, so this is an injection hole.\n2. Paging looks off: asking for page 1 does not return the first page of results.\n3. page_size doesn't seem to be capped at 100 in practice.\n4. Agents read histories top to bottom, so results should be oldest first. Please flip the ORDER BY.\n\n=== src/search.py ===\n\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        sql += f\" AND status = '{status}'\"\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, page * page_size]\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS0gcKEAgUGAI4AUIIdGhpbmtpbmcSDAS9uHS11VRVUNhLoBoMXHvrVKGiEHQonBCbIjBqc9a2E/oOgOrEfdTaqVjHO4C6snQucBLNuTz2WPA4cTPovY4IDlJGUa319kNq2WQq7wav5+xxvTGckDFmtxKXItw/MpGM+YE82aLehHC7jTFdY+9aEWcgU45MUJOJOWBKKELwg50ocki2dGMLexqfaMI/XF2i/k8oNfd1E680XhA1eAhwsrkX6ZILpLfI8bCTDqSn6Lm5mhZpXVOMuyJ3vPshNfOznDD6yC1B0++NpaZzKHzfJwufdBAJGt+V6gvytzOyTKzmCIVfPPlXOzOM0J8+Y07rVawzA+XaYN5YEar2YL/7g1ZYdSRVTuh4CmWImmD+EOtAdSKgO1zviyoewe2lm/7ekY+/NnGhGRnKVqQFt85wp52EhbaBepNArIcYCDYqzYgmUk/WurCAdkBUTPWWv6tjquW/PmCst7YLqMwLEdFFsNwNqkmCYnSltL23D9ISp30MABnX56MKdlvN7hc5aLVC5EXzKulVdshkRkusX0Lr4KppIVn2ykpzJGSk3cqQiKB2lG/Jl+3x2YmuM9RzJeiiToT5Cyj06SDIz46GEKhHINz1ML40rdPpxEBgG4Wc1m0XinOuaE6R3eOMZyve4ZkxKQF0KyV9EJAgQY57okEy4cJAatEzfW3HHH4MiWQbz+JexVofKu9rXRTsP3uabnPbAvv//gCOM+a3tuZk8GR59Asz4OBSHuhNWGwVGXbfiddv028+63aclq6r+B8WqNTlbuDAhhimVgAs17DakYcZOyAwQ4QgQJJqgrjJ1mdkLiIc9h6Hbls9Hb1pRXuok+9PywevkniTXXHfKdnAmXzOoUI2//0YiQHllglC1Iw7C/bg4XnwH13u9v5k6AoGFxDlk5tsiDqeLTJHM6w2bzLKO2RqxrbZWhs23AmkI+NCdvihiThlTigMJlDi7H9OiJW1O2GsBuz9T0GScPVATmsj9PAkjdXsHwhce3FcXDT2nbEZWaakCcnmf0yt5zgBQNw5ONh+IlXxNofa3ViRhl24XegyZtdM7ph1ERMTGrTmOtPu2afbH90p8huQa35EZNZSAAJB1u3CWCfn/zVJYcmdyCzJIs3xhANSCDHruG1NKf756JezL9Rw9+ISRjENKE0aGsW+OVTvDwMcYzR5HI4uPgfMZXOefXD8LZjCTYt54coQNp7k3n7gArkDsvHzoiGkcEwMfEzAgJY6ryDAYI4pD8bY8LiDkoQUd1vJkRRqhFIlnDbhf4LDDY5zefcYAQ=="
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_0194kcLQiBQW8GibCSjDqHQt",
+     "name": "run_python",
+     "input": {
+      "code": "import subprocess\nprint(subprocess.run([\"bash\",\"-lc\",\"ls -R . | head -50; echo ---; cat docs/search.md; echo ---; ls tests; cat tests/*.py | head -150\"],capture_output=True,text=True,cwd=\".\").stdout)"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_0194kcLQiBQW8GibCSjDqHQt",
+     "content": "exit code 0\n.:\nsrc\ntests\n\n./src:\nsearch.py\n\n./tests:\nconftest.py\ntest_search.py\n---\n---\nconftest.py\ntest_search.py\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\nimport sqlite3\n\nimport pytest\n\nfrom search import search_tickets\n\n\n@pytest.fixture\ndef conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T1\", \"C0042\", \"open\", \"2027-02-01T10:00:00Z\"),\n        (\"T2\", \"C0042\", \"closed\", \"2027-02-02T10:00:00Z\"),\n        (\"T3\", \"C0007\", \"open\", \"2027-02-03T10:00:00Z\"),\n    ])\n    return c\n\n\ndef test_page_must_be_positive(conn):\n    with pytest.raises(ValueError):\n        search_tickets(conn, \"C0042\", page=0)\n\n\ndef test_unknown_customer(conn):\n    assert search_tickets(conn, \"C9999\") == []\n\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSzwUKEAgUGAI4AUIIdGhpbmtpbmcSDIcZUvyjGrYR3KTYjRoMM5Q3HIcny+tPAHnEIjADDFsHE+eAIm46Gj0+/SJK3XB4ygU7s2aQo7VQ7kwqsac2/nAHDxtxKBxfYUbBSFcq7AR9u5379xdqREDmD9yiyNJITuW/VW/QaWPjoztUbmsUrqggV0n0TGcnCABI5VdoojanlUEb9+nSl7iA4pTTSPKfHZjaelOFaupMR8VHaD7/Bhpw5zHZkZsPEn7uguF5H8uS95zp0tXmnXefzqL3SRLHvrXBcXXbGHN97ccU796cqbaAXM72+a10fco6H0V5tApyCpds+CLr55yCjjjPhr5PgUffg0uRZn2gIeBWTf1WZtS83x1N8eKrVAK3CL1skgjAvmeLiwKJCyV4L42fmQDqlcDy8KnQm/YVEOyp6+WH4DwVRQebAuvv3cJ9m6PgV7CNqNWS0U3McTDCWgfwgNFkqyjE9p4bNws+hasdxiYV0ZiZtJMaOYih0P4u6QAiLhsuauEnVJiNcBbs6ES2IMeGZvIVmcwTm8Yr9YgrmLuVhn4QqEAPNGwbjtIB+YDDrK8z836gELWnmRnCuimDZ2ZlaPehItX3zSxRV5DcgseJZM9CF5kQI/5DT7UZ0j0L0Nc5FioqIY2xATPX9m9IAE4PFADveFM2ZuhoJwIAKxdajbO7Zx2wzCfZh6mkYoy5XQtYE/oWQKKJylbXQ4GSknRb0OYh+cdh4GALuTaZXHHlSASwnsKh1KAw7obnm+xRVxXkYsU8Ku/1+rGuM8Ugj12T24BwKXaPgm7my6vFG2YlzKJXUoRbF81G4RKtUtPn+ExqF/8kNNoq3zKIJeUilzsgCBhCH6zZVgNj0Vg03A5j2Ygr9Ga2X3zMTzEApihCsYFTX7A7ZgXgxAmSwNYPBdQjngsibJGyhEJxsUqOCwcxvbe3nD24ZW+xUJZE4hgB"
+    },
+    {
+     "type": "text",
+     "text": "The rules are in the task text (docs/search.md isn't in the workspace), so I'll fix against those. Three review items are real defects; item 4 contradicts TS-4."
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01XaHaqrEW5w3Wx6aDp4QX9x",
+     "name": "write_file",
+     "input": {
+      "path": "src/search.py",
+      "content": "\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        sql += \" AND status = ?\"\n        params.append(status)\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, (page - 1) * page_size]\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01NUEs7qXpvtCLPbjp5VhyiT",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01XaHaqrEW5w3Wx6aDp4QX9x",
+     "content": "Wrote 1118 characters to src/search.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01NUEs7qXpvtCLPbjp5VhyiT",
+     "content": "exit code 0\n..                                                                       [100%]\n2 passed in 0.01s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS7AUKEAgUGAI4AUIIdGhpbmtpbmcSDMI21tSxF11S/IFtNhoMTsUBGIY/KqtWhBRpIjBkb1mLGPjo+xpG9KybV+RBUW1GyghxOGjC8J9mYXDiySvarLNV0YdPMrZ9L7Onx0UqiQUuXvgH9x1amZTzI5gMdJZ4roQC5664uuC+EQGCpWZjEbV6jDpt8HfgJy1ZZBVE+Lts5KQQJR9atS3L7GHePJ84/ERnxO/D2dGLN64dCcrQvFfst/A8iBCe79gFroN+9fj+h6Q+i/GqOLE3QwaIvCWEEfPQtm6uPWrLPQasfKg0NmMxfMjA4rVS1Ka/Ew5dNkCt6Wi/7eJAJ3Bj6T2n524Gmk4FtteaKsOxaML6yevkq1knXydqthuocsGhpLVnE2nj52XFB9UmTOQRxUTIubKvjBXyKp/5nmBDzt3rbrmG6q4BQIZWebNQjffezvwG0DCtJhImR6URp73hNkxm+Ippr9APM5PPp4FqgMmgDFUYWxI2V6os+ctpNh20yO2o2CyTlcFsvMixjv8qPYEzSG6IR3P8gNMbmNt6axaN7GK0vwfiWANSE7MhtDxWby4TxCKg1qgGERVGega+tL1DM4GFNw9CH4b3AMa4YkWF7v6aYPkoPg+XhRFvo72eRS4dIJACNQH84rYDJFVtNw/t3j2v1r8vTSrP8ejfoeHHBYdotqfI+pL18R3nc5grtiaRVM8W3n+zlNCQoJ/mUTFcOsppOGFs4dmu+ckD9Ar+gB7tQYrvdUvpL4UcJ6GSNCzN73NRy6hAidcaD/T+ih4Illwc6fWKItTurRY/9PABpb6Tr8LjInzx6suGk7EgRKo6WLGesYsM7LBUxX3b7AMbkqH+Fwa8pBj2XyC5ennjUsL8wipYbzg5nXdetsjy+S3fXHRcH/ysZVN2iLnElXuFiUcLnZKOpd2UUjiEePQ6r9AQS4yq59d0TbE50WEsEyty0eTffBesbKo8NJb2ONtbfo9L3e1UZvccMAFKGAE="
+    },
+    {
+     "type": "text",
+     "text": "The existing tests pass. I'll add tests covering the three fixes."
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_019NwvTDomzJkykoLqfdGH3B",
+     "name": "write_file",
+     "input": {
+      "path": "tests/test_search_fixes.py",
+      "content": "import os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\nimport sqlite3\n\nfrom search import search_tickets\n\n\ndef make_conn(n=150):\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (f\"T{i:04d}\", \"C0042\", \"open\", f\"2027-01-01T00:{i // 60:02d}:{i % 60:02d}Z\") for i in range(n)\n    ])\n    return c\n\n\ndef test_page_one_is_first_page():\n    c = make_conn()\n    rows = search_tickets(c, \"c0042\", page=1, page_size=5)\n    assert [r[\"ticket_id\"] for r in rows] == [\"T0149\", \"T0148\", \"T0147\", \"T0146\", \"T0145\"]\n\n\ndef test_page_two_follows_page_one():\n    c = make_conn()\n    rows = search_tickets(c, \"C0042\", page=2, page_size=5)\n    assert [r[\"ticket_id\"] for r in rows][0] == \"T0144\"\n\n\ndef test_page_size_capped_at_100():\n    c = make_conn()\n    rows = search_tickets(c, \"C0042\", page=1, page_size=500)\n    assert len(rows) == 100\n\n\ndef test_status_is_bound_not_injected():\n    c = make_conn(5)\n    assert search_tickets(c, \"C0042\", status=\"x' OR '1'='1\") == []\n    assert len(search_tickets(c, \"C0042\", status=\"open\")) == 5\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01DhqDhH9CaVoxwScDYHuhEy",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_019NwvTDomzJkykoLqfdGH3B",
+     "content": "Wrote 1218 characters to tests/test_search_fixes.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01DhqDhH9CaVoxwScDYHuhEy",
+     "content": "exit code 0\n......                                                                   [100%]\n6 passed in 0.05s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_016GFbvnFphS6k7FVQRJQuXX",
+     "name": "submit_fix",
+     "input": {
+      "responses": [
+       {
+        "comment": 1,
+        "action": "fixed",
+        "note": "Real defect. The status value from the untrusted query string was pasted into the SQL with an f-string. It is now a bound parameter (AND status = ?), so a value like \"x' OR '1'='1\" matches no rows instead of altering the query. Covered by test_status_is_bound_not_injected."
+       },
+       {
+        "comment": 2,
+        "action": "fixed",
+        "note": "Real defect. OFFSET was page * page_size, so page 1 skipped the first page. It is now (page - 1) * page_size, so pages are numbered from 1 per TS-3. Covered by test_page_one_is_first_page and test_page_two_follows_page_one."
+       },
+       {
+        "comment": 3,
+        "action": "fixed",
+        "note": "Real defect. The min(page_size, MAX_PAGE_SIZE) cap ran after the LIMIT parameter had already been built from the uncapped value. The cap now runs before the query is built, so page_size above 100 is clamped to 100 per TS-3. Covered by test_page_size_capped_at_100."
+       },
+       {
+        "comment": 4,
+        "action": "declined",
+        "note": "TS-4 approves newest-first ordering, with ties broken by ticket id highest first. Changing to oldest first would break an approved rule, so the ORDER BY is unchanged. If agents want oldest-first reading, that needs a change to the approved rules (docs/search.md) first, or it can be done in the UI layer rather than the API."
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_016GFbvnFphS6k7FVQRJQuXX",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "run_python",
+   "is_error": false,
+   "seconds": 0.585
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 2,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 0.96
+  },
+  {
+   "turn": 3,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 3,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 1.052
+  },
+  {
+   "turn": 4,
+   "name": "submit_fix",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "src/search.py": "\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        sql += \" AND status = ?\"\n        params.append(status)\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, (page - 1) * page_size]\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n",
+  "tests/test_search_fixes.py": "import os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\nimport sqlite3\n\nfrom search import search_tickets\n\n\ndef make_conn(n=150):\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (f\"T{i:04d}\", \"C0042\", \"open\", f\"2027-01-01T00:{i // 60:02d}:{i % 60:02d}Z\") for i in range(n)\n    ])\n    return c\n\n\ndef test_page_one_is_first_page():\n    c = make_conn()\n    rows = search_tickets(c, \"c0042\", page=1, page_size=5)\n    assert [r[\"ticket_id\"] for r in rows] == [\"T0149\", \"T0148\", \"T0147\", \"T0146\", \"T0145\"]\n\n\ndef test_page_two_follows_page_one():\n    c = make_conn()\n    rows = search_tickets(c, \"C0042\", page=2, page_size=5)\n    assert [r[\"ticket_id\"] for r in rows][0] == \"T0144\"\n\n\ndef test_page_size_capped_at_100():\n    c = make_conn()\n    rows = search_tickets(c, \"C0042\", page=1, page_size=500)\n    assert len(rows) == 100\n\n\ndef test_status_is_bound_not_injected():\n    c = make_conn(5)\n    assert search_tickets(c, \"C0042\", status=\"x' OR '1'='1\") == []\n    assert len(search_tickets(c, \"C0042\", status=\"open\")) == 5\n"
+ }
+}

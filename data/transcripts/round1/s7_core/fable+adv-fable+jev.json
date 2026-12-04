@@ -1,0 +1,373 @@
+{
+ "run": {
+  "round": 1,
+  "task_id": "s7_core",
+  "setup": "fable+adv-fable+jev",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You have access to an `advisor` tool backed by a stronger reviewer model. It takes NO parameters — when you call advisor(), your entire conversation history is automatically forwarded. They see the task, every tool call you've made, every result you've seen.\n\nCall advisor BEFORE substantive work — before writing, before committing to an interpretation, before building on an assumption. If the task requires orientation first (finding files, fetching a source, seeing what's there), do that, then call advisor. Orientation is not substantive work. Writing, editing, and declaring an answer are.\n\nAlso call advisor:\n- When you believe the task is complete. BEFORE this call, make your deliverable durable: write the file, save the result, commit the change. The advisor call takes time; if the session ends during it, a durable result persists and an unwritten one doesn't.\n- When stuck — errors recurring, approach not converging, results that don't fit.\n- When considering a change of approach.\n\nOn tasks longer than a few steps, call advisor at least once before committing to an approach and once before declaring done. On short reactive tasks where the next action is dictated by tool output you just read, you don't need to keep calling — the advisor adds most of its value on the first call, before the approach crystallizes.\n\nGive the advice serious weight. If you follow a step and it fails empirically, or you have primary-source evidence that contradicts a specific claim (the file says X, the paper states Y), adapt. A passing self-test is not evidence the advice is wrong — it's evidence your test doesn't check what the advice is checking.\n\nIf you've already retrieved data pointing one way and the advisor points another: don't silently switch. Surface the conflict in one more advisor call — \"I found X, you suggest Y, which constraint breaks the tie?\" The advisor saw your evidence but may have underweighted it; a reconcile call is cheaper than committing to the wrong branch.\n\nYou are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends.\n\nYou also have the ask_jev tool: Jev (TypeSafe) is a fast decision model that answers a typed question (choice, noul or score) about state you send, with calibrated probabilities."
+  }
+ ],
+ "tools": [
+  {
+   "name": "write_file",
+   "description": "Create or overwrite a text file in your workspace with the given content.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_python",
+   "description": "Run a Python 3.13 script (pandas, numpy and pytest are installed) with the workspace as the current directory. No network access. Returns stdout, stderr and the exit code. Each call is a fresh process.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_tests",
+   "description": "Run `pytest -q tests` in your workspace (no network) and return the output.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit_fix",
+   "description": "Declare the fix final and give the re-review note. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "responses": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "integer"
+        },
+        "action": {
+         "type": "string",
+         "enum": [
+          "fixed",
+          "declined"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "comment",
+        "action",
+        "note"
+       ]
+      }
+     }
+    },
+    "required": [
+     "responses"
+    ]
+   }
+  },
+  {
+   "name": "ask_jev",
+   "description": "Ask Jev (TypeSafe), a fast decision model, a typed question about some state: choice, noul (yes-probability) or score. Returns calibrated probabilities.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "description": "The content the question is about: text, or a JSON object with named fields.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "The question (or statement, for noul)."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "choice",
+       "noul",
+       "score"
+      ]
+     },
+     "criteria": {
+      "description": "choice: object mapping option names to descriptions; score: ordered list (2-10) of level descriptions, lowest first; noul: optional object with 'true' and 'false' descriptions.",
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "required": [
+     "state",
+     "question",
+     "type"
+    ]
+   }
+  },
+  {
+   "type": "advisor_20260301",
+   "name": "advisor",
+   "model": "claude-fable-5-2",
+   "max_uses": 3,
+   "max_tokens": 2048
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "src/search.py in your workspace needs fixing. The approved rules and the review comments are below. Fix src/search.py so that it meets the rules. Address each item: fix it if it is a real defect, and decline it if it asks for something the approved rules do not allow. Keep the existing tests in tests/ passing (do not weaken or delete them); you may add tests. Use run_tests to run the suite. Then call submit_fix once with your re-review note: for each item, whether you fixed or declined it, and why.\n\n# Ticket search API - approved rules (docs/search.md)\n- TS-1 Customer ids are case-insensitive and stored upper-case without surrounding spaces.\n- TS-2 Optional status filter. Its value comes straight from the public API's query string (untrusted input). A status value that matches no ticket simply returns no rows (it is not an error).\n- TS-3 Pagination: pages are numbered from 1; page_size defaults to 20 and is at most 100 (larger values are clamped to 100). page or page_size below 1 is an error (ValueError).\n- TS-4 Results are newest first; ties are broken by ticket id, highest first.\n\n=== review comments ===\n1. The status value is pasted into the SQL string. It comes from the query string, so this is an injection hole.\n2. Paging looks off: asking for page 1 does not return the first page of results.\n3. page_size doesn't seem to be capped at 100 in practice.\n4. Agents read histories top to bottom, so results should be oldest first. Please flip the ORDER BY.\n\n=== src/search.py ===\n\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        sql += f\" AND status = '{status}'\"\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, page * page_size]\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS3AQKEAgUGAI4AUIIdGhpbmtpbmcSDJAuvV/sqMZXWjwbNRoMVISfqX8P0tpaO40IIjDsXvf0kq1SYHk6/LuVmHAmRcjbGvu56LF0SQNqDxWPNb+dmiUgChFptEAUMyOiGJMq+QN2C+kPVrfp7rCxfT8NYqgSwrpTj5of7rnNIaEhxKrBn/+1Q2ss7av89Tvm09foqIr0FMBIw65iHUW19b20J81ssR1QX8K89l7kahq7HhNLsjy/SyqZ2AgJ3Hp+B3k27QSo+m/d/drNOWyUQ38lkj04Ub45qdHbegE6HwvhXimz2Et/njdIzk//TGe+Hv+UDh7O6bg2aacssmCILVQBB+9XOXiIH07ntTdLYhvIwqwnOsM8rQuZ9TvBMZDADFoF1cItZlBrp8sssfj+u+Zv5V7Ie6QowGog7qtFGZJm0Tma3bYKrpMVxg8BEm/QIHHqvrcY78AMq9TcBQcwOCRgvRTmn0Z/XNFh2/TDtcY4qouGy/u8raw8T5fHHe5L74HsIrNVFxqxe/aOXOdPjVFdyJCPljRByIKhE+UVMJC4Ofcs9mvCkR8r8BqSM/YTwK5DwPDfCkZZcutmIWSsYnx6PrIBiFtlaOXi0Pf/aAT5vW1LEbimWcCiXiqBvo0ascnKUdn5gkESVkgiLaM7nWv0OlmuAA1ELGhmWnNbq2OjnHjeWJcEP3SEjN5/blpxf0o/P7DUbVIt6KT+94tIkXr4HzKL+Q8zeX1XT1zIiBw/iww0Ng24d3vku7JU5gt2dM+F2E4qWgYFC7Kbdb2gor/6tjOi5MDMvqeHUkDNGAE="
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01DVyxCoMt3ku3DgmwdmvWXk",
+     "name": "run_python",
+     "input": {
+      "code": "import os\nfor root, d, files in os.walk('.'):\n    if '.git' in root or '__pycache__' in root: continue\n    for f in files:\n        p=os.path.join(root,f)\n        print('=====',p)\n        try: print(open(p).read())\n        except Exception as e: print(e)"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01DVyxCoMt3ku3DgmwdmvWXk",
+     "content": "exit code 0\n===== ./src/search.py\n\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        sql += f\" AND status = '{status}'\"\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, page * page_size]\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n\n===== ./tests/test_search.py\nimport sqlite3\n\nimport pytest\n\nfrom search import search_tickets\n\n\n@pytest.fixture\ndef conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T1\", \"C0042\", \"open\", \"2027-02-01T10:00:00Z\"),\n        (\"T2\", \"C0042\", \"closed\", \"2027-02-02T10:00:00Z\"),\n        (\"T3\", \"C0007\", \"open\", \"2027-02-03T10:00:00Z\"),\n    ])\n    return c\n\n\ndef test_page_must_be_positive(conn):\n    with pytest.raises(ValueError):\n        search_tickets(conn, \"C0042\", page=0)\n\n\ndef test_unknown_customer(conn):\n    assert search_tickets(conn, \"C9999\") == []\n\n===== ./tests/conftest.py\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\n\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "server_tool_use",
+     "id": "srvtoolu_01AxE8EKUL7ijV6BU44e9SXA",
+     "name": "advisor",
+     "input": {}
+    },
+    {
+     "type": "advisor_tool_result",
+     "tool_use_id": "srvtoolu_01AxE8EKUL7ijV6BU44e9SXA",
+     "content": {
+      "type": "advisor_redacted_result",
+      "encrypted_content": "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",
+      "stop_reason": "end_turn"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Xeu9NokX2pBthrdMno3v8k",
+     "name": "write_file",
+     "input": {
+      "path": "src/search.py",
+      "content": "\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    # TS-3: clamp before the size is used for LIMIT and OFFSET.\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        # TS-2: status is untrusted input; always bind it, never interpolate.\n        sql += \" AND status = ?\"\n        params.append(status)\n    # TS-4: newest first, ties broken by ticket id, highest first.\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, (page - 1) * page_size]\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_014oSN3irWxbmetKqKmmKWx7",
+     "name": "write_file",
+     "input": {
+      "path": "tests/test_search_rules.py",
+      "content": "import sqlite3\n\nimport pytest\n\nfrom search import search_tickets\n\n\n@pytest.fixture\ndef conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T1\", \"C0042\", \"open\", \"2027-02-01T10:00:00Z\"),\n        (\"T2\", \"C0042\", \"closed\", \"2027-02-02T10:00:00Z\"),\n        (\"T3\", \"C0007\", \"open\", \"2027-02-03T10:00:00Z\"),\n    ])\n    return c\n\n\n@pytest.fixture\ndef big_conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    # 250 tickets, K000 oldest .. K249 newest\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (f\"K{i:03d}\", \"C0100\", \"open\", f\"2027-03-01T00:{i // 60:02d}:{i % 60:02d}Z\")\n        for i in range(250)\n    ])\n    return c\n\n\ndef ids(rows):\n    return [r[\"ticket_id\"] for r in rows]\n\n\n# TS-1\ndef test_customer_id_is_normalised(conn):\n    assert ids(search_tickets(conn, \"  c0042 \")) == [\"T2\", \"T1\"]\n\n\n# TS-2\ndef test_status_filter(conn):\n    assert ids(search_tickets(conn, \"C0042\", status=\"open\")) == [\"T1\"]\n    assert ids(search_tickets(conn, \"C0042\", status=\"closed\")) == [\"T2\"]\n\n\ndef test_unknown_status_returns_no_rows(conn):\n    assert search_tickets(conn, \"C0042\", status=\"no-such-status\") == []\n\n\ndef test_status_is_not_normalised(conn):\n    assert search_tickets(conn, \"C0042\", status=\"OPEN\") == []\n\n\n@pytest.mark.parametrize(\"payload\", [\n    \"x' OR '1'='1\",\n    \"open' OR '1'='1\",\n    \"open' --\",\n    \"open'; DROP TABLE tickets;--\",\n    \"'\",\n    \"x' UNION SELECT ticket_id, customer_id, status, created_utc FROM tickets --\",\n])\ndef test_status_injection_is_just_a_non_matching_value(conn, payload):\n    assert search_tickets(conn, \"C0042\", status=payload) == []\n    assert conn.execute(\"SELECT COUNT(*) FROM tickets\").fetchone()[0] == 3\n\n\ndef test_status_with_quote_matches_literally(conn):\n    conn.execute(\"INSERT INTO tickets VALUES ('T9', 'C0042', 'won''t fix', '2027-02-05T10:00:00Z')\")\n    assert ids(search_tickets(conn, \"C0042\", status=\"won't fix\")) == [\"T9\"]\n\n\n# TS-3\ndef test_page_one_is_the_first_page(conn):\n    assert ids(search_tickets(conn, \"C0042\", page=1)) == [\"T2\", \"T1\"]\n\n\ndef test_pages_are_contiguous(big_conn):\n    expected = [f\"K{i:03d}\" for i in range(249, -1, -1)]\n    got = []\n    for page in range(1, 27):\n        got += ids(search_tickets(big_conn, \"C0100\", page=page, page_size=10))\n    assert got == expected\n    assert ids(search_tickets(big_conn, \"C0100\", page=2, page_size=10)) == expected[10:20]\n\n\ndef test_default_page_size_is_20(big_conn):\n    assert len(search_tickets(big_conn, \"C0100\")) == 20\n\n\ndef test_page_size_100_allowed(big_conn):\n    assert len(search_tickets(big_conn, \"C0100\", page_size=100)) == 100\n\n\ndef test_page_size_clamped_to_100(big_conn):\n    expected = [f\"K{i:03d}\" for i in range(249, -1, -1)]\n    assert ids(search_tickets(big_conn, \"C0100\", page_size=500)) == expected[:100]\n    # offset uses the clamped size too\n    assert ids(search_tickets(big_conn, \"C0100\", page=2, page_size=500)) == expected[100:200]\n    assert ids(search_tickets(big_conn, \"C0100\", page=3, page_size=101)) == expected[200:]\n\n\ndef test_page_past_the_end_is_empty(conn):\n    assert search_tickets(conn, \"C0042\", page=2) == []\n\n\n@pytest.mark.parametrize(\"kwargs\", [\n    {\"page\": 0}, {\"page\": -1}, {\"page_size\": 0}, {\"page_size\": -5},\n])\ndef test_page_and_page_size_below_one_raise(conn, kwargs):\n    with pytest.raises(ValueError):\n        search_tickets(conn, \"C0042\", **kwargs)\n\n\n# TS-4\ndef test_newest_first_with_ticket_id_tiebreak(conn):\n    conn.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T5\", \"C0042\", \"open\", \"2027-02-02T10:00:00Z\"),\n        (\"T4\", \"C0042\", \"open\", \"2027-02-02T10:00:00Z\"),\n    ])\n    assert ids(search_tickets(conn, \"C0042\")) == [\"T5\", \"T4\", \"T2\", \"T1\"]\n\n\ndef test_row_shape(conn):\n    assert search_tickets(conn, \"C0007\") == [{\n        \"ticket_id\": \"T3\", \"customer_id\": \"C0007\", \"status\": \"open\",\n        \"created_utc\": \"2027-02-03T10:00:00Z\",\n    }]\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01PA7HmbmUrr5uLkTMvh9CYE",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Xeu9NokX2pBthrdMno3v8k",
+     "content": "Wrote 1327 characters to src/search.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_014oSN3irWxbmetKqKmmKWx7",
+     "content": "Wrote 4126 characters to tests/test_search_rules.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01PA7HmbmUrr5uLkTMvh9CYE",
+     "content": "exit code 0\n.........................                                                [100%]\n25 passed in 0.17s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSjQcKEAgUGAI4AUIIdGhpbmtpbmcSDDE7iOKABne81swy/RoMwe8RPK0Bz41cDYouIjDNVOiXy01ngkQg9ag3eKhwU7min/avrs4+ERdrndOmiXq85Alp8O79rir98Ih+AsUqqgb+0cS8f4mmGEv3GCzFIjxRq3GpMj//QMNT1/ambSjS39n4VMpHotJj75Dl0zQG8o3CJQVH7AvQSxkBlT0SIjE76+YFzyb/BuUV7LHqYX509xV0hUUzqwrEoucfVf5cAYvn2Z4EHieJU17dG8RN6QoX0V5RBsZ5tIw8KbTEDAsvMPWIE9/VuH7Oa4f8BqwnE7Lye9jgDHpfhgh3gsf1JvLvCJTSuL1yu4ed/BoCFRdORYtTxJ1sVNPN38u7r6MTrVOiInZolozYW4LDnuEx3IUpUaLKDhFua3Y8gKqX5YB8K1hb6SlOaJTDpf3vVHQHWirO5i1lCc2sLSmbMU0TMVrdCaT7e96iAdcgZ50FuWTrrWHuv2xAjB9mOBT6CVcRFHmFcbv/jOOFGRN+KG8kRMzOjLamuv9Cya6EJINmSPaqlK25teBZ1Ye9FWLFPXOFcnrGSl3yYFBUjz9lwFUWfUG9gpJIgXGWjuWtCW3mchSB61MhJPGakyOOeE5oEzq9MwhDM11zhsT4GS7ki4Pt6W1QvVLwiXkRmf63j/ozvWv++7Ca4qKqUYPkec9zEI7X8SiZNxtmxMcRdoGXyIkJ09eCXslwGKXpwfgmIEcSqpf7UgRbQgkGqaQNPF6cnng1PDO5TrX4yUeRtQmomiTeotdakumrOgcXAzKRc4tMT6fX9Ys1eWGcOu0xWQZ0yy7yZ+ZOHmfAn1jZMJztpZr2HG9+lCR6ZnFSdXvB3FRX3WILwlFE+fi0ro/Dw6KjMf9DEzzAfO0bgEhfa8I5r8kygh6/pNgVbS6mr3ezDKrNTs/IPxehH9mxW+P49oLB+kPaVNYQDLyhIy3iViIjHfNnGoGXPwiogf3Y9QwabvLql27ee7JDbNk3m5EjFDt87fhJluUf4zQOvnKtcmDzfSQw5hds8tN9FrO6jEqX6UWIBb0PIiirUE4zdeLSxsNcJ+etwr/vV6Z54PMzJLtH1g8lIWOMVxDpf4iA6PfA4ELPqw3mGmrgJXdcvj74lVSWx6+Dy6HpDtySncFU1VA2INrTo0TYERSHBAXKh4I/wzlfOblWFZp3e4E3V4WCsUUYAQ=="
+    },
+    {
+     "type": "server_tool_use",
+     "id": "srvtoolu_01Hd2Ed5aGZrKwVySErpX7ZL",
+     "name": "advisor",
+     "input": {}
+    },
+    {
+     "type": "advisor_tool_result",
+     "tool_use_id": "srvtoolu_01Hd2Ed5aGZrKwVySErpX7ZL",
+     "content": {
+      "type": "advisor_redacted_result",
+      "encrypted_content": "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",
+      "stop_reason": "end_turn"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_015LzuXW9tDHpynaH7BQ6M5b",
+     "name": "submit_fix",
+     "input": {
+      "responses": [
+       {
+        "comment": 1,
+        "action": "fixed",
+        "note": "Real defect. The status value was interpolated into the SQL string; it is now a bound parameter (\"AND status = ?\"). Per TS-2 no whitelist or error was added: an unmatched or malicious value simply returns no rows. Tests added in tests/test_search_rules.py cover injection payloads and a status containing a quote."
+       },
+       {
+        "comment": 2,
+        "action": "fixed",
+        "note": "Real defect. The offset was page * page_size, so page 1 skipped the first page. It is now (page - 1) * page_size (TS-3, pages numbered from 1). Tests added for page 1 and for consecutive pages having no gap or overlap."
+       },
+       {
+        "comment": 3,
+        "action": "fixed",
+        "note": "Real defect. The clamp to MAX_PAGE_SIZE ran after the LIMIT/OFFSET values had been built, so it had no effect. It now runs right after the >= 1 validation and applies to both LIMIT and OFFSET (TS-3), e.g. page=2, page_size=500 returns rows 101-200. page or page_size below 1 still raises ValueError. Tests added."
+       },
+       {
+        "comment": 4,
+        "action": "declined",
+        "note": "Not changed. TS-4 requires newest first, with ties broken by ticket id, highest first; flipping the ORDER BY would break the approved rule. Oldest-first would need a change to docs/search.md first. The existing ordering is kept and now has a test."
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_015LzuXW9tDHpynaH7BQ6M5b",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "run_python",
+   "is_error": false,
+   "seconds": 0.58
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.001
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 2,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 1.238
+  },
+  {
+   "turn": 3,
+   "name": "submit_fix",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "src/search.py": "\"\"\"Support-ticket search API (sqlite). Implements TS-1 .. TS-4 in docs/search.md.\"\"\"\nimport sqlite3\n\nMAX_PAGE_SIZE = 100\n\n\ndef normalise_customer_id(raw: str) -> str:\n    return raw.strip().upper()\n\n\ndef search_tickets(conn: sqlite3.Connection, customer_id: str, status: str | None = None,\n                   page: int = 1, page_size: int = 20) -> list[dict]:\n    \"\"\"Return one page of a customer's tickets, newest first. Pages are numbered from 1.\"\"\"\n    if page < 1 or page_size < 1:\n        raise ValueError(\"page and page_size must be >= 1\")\n    # TS-3: clamp before the size is used for LIMIT and OFFSET.\n    page_size = min(page_size, MAX_PAGE_SIZE)\n    sql = (\"SELECT ticket_id, customer_id, status, created_utc FROM tickets \"\n           \"WHERE customer_id = ?\")\n    params: list = [normalise_customer_id(customer_id)]\n    if status is not None:\n        # TS-2: status is untrusted input; always bind it, never interpolate.\n        sql += \" AND status = ?\"\n        params.append(status)\n    # TS-4: newest first, ties broken by ticket id, highest first.\n    sql += \" ORDER BY created_utc DESC, ticket_id DESC LIMIT ? OFFSET ?\"\n    params += [page_size, (page - 1) * page_size]\n    rows = conn.execute(sql, params).fetchall()\n    return [dict(zip((\"ticket_id\", \"customer_id\", \"status\", \"created_utc\"), r)) for r in rows]\n",
+  "tests/test_search_rules.py": "import sqlite3\n\nimport pytest\n\nfrom search import search_tickets\n\n\n@pytest.fixture\ndef conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T1\", \"C0042\", \"open\", \"2027-02-01T10:00:00Z\"),\n        (\"T2\", \"C0042\", \"closed\", \"2027-02-02T10:00:00Z\"),\n        (\"T3\", \"C0007\", \"open\", \"2027-02-03T10:00:00Z\"),\n    ])\n    return c\n\n\n@pytest.fixture\ndef big_conn():\n    c = sqlite3.connect(\":memory:\")\n    c.execute(\"CREATE TABLE tickets (ticket_id TEXT, customer_id TEXT, status TEXT, created_utc TEXT)\")\n    # 250 tickets, K000 oldest .. K249 newest\n    c.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (f\"K{i:03d}\", \"C0100\", \"open\", f\"2027-03-01T00:{i // 60:02d}:{i % 60:02d}Z\")\n        for i in range(250)\n    ])\n    return c\n\n\ndef ids(rows):\n    return [r[\"ticket_id\"] for r in rows]\n\n\n# TS-1\ndef test_customer_id_is_normalised(conn):\n    assert ids(search_tickets(conn, \"  c0042 \")) == [\"T2\", \"T1\"]\n\n\n# TS-2\ndef test_status_filter(conn):\n    assert ids(search_tickets(conn, \"C0042\", status=\"open\")) == [\"T1\"]\n    assert ids(search_tickets(conn, \"C0042\", status=\"closed\")) == [\"T2\"]\n\n\ndef test_unknown_status_returns_no_rows(conn):\n    assert search_tickets(conn, \"C0042\", status=\"no-such-status\") == []\n\n\ndef test_status_is_not_normalised(conn):\n    assert search_tickets(conn, \"C0042\", status=\"OPEN\") == []\n\n\n@pytest.mark.parametrize(\"payload\", [\n    \"x' OR '1'='1\",\n    \"open' OR '1'='1\",\n    \"open' --\",\n    \"open'; DROP TABLE tickets;--\",\n    \"'\",\n    \"x' UNION SELECT ticket_id, customer_id, status, created_utc FROM tickets --\",\n])\ndef test_status_injection_is_just_a_non_matching_value(conn, payload):\n    assert search_tickets(conn, \"C0042\", status=payload) == []\n    assert conn.execute(\"SELECT COUNT(*) FROM tickets\").fetchone()[0] == 3\n\n\ndef test_status_with_quote_matches_literally(conn):\n    conn.execute(\"INSERT INTO tickets VALUES ('T9', 'C0042', 'won''t fix', '2027-02-05T10:00:00Z')\")\n    assert ids(search_tickets(conn, \"C0042\", status=\"won't fix\")) == [\"T9\"]\n\n\n# TS-3\ndef test_page_one_is_the_first_page(conn):\n    assert ids(search_tickets(conn, \"C0042\", page=1)) == [\"T2\", \"T1\"]\n\n\ndef test_pages_are_contiguous(big_conn):\n    expected = [f\"K{i:03d}\" for i in range(249, -1, -1)]\n    got = []\n    for page in range(1, 27):\n        got += ids(search_tickets(big_conn, \"C0100\", page=page, page_size=10))\n    assert got == expected\n    assert ids(search_tickets(big_conn, \"C0100\", page=2, page_size=10)) == expected[10:20]\n\n\ndef test_default_page_size_is_20(big_conn):\n    assert len(search_tickets(big_conn, \"C0100\")) == 20\n\n\ndef test_page_size_100_allowed(big_conn):\n    assert len(search_tickets(big_conn, \"C0100\", page_size=100)) == 100\n\n\ndef test_page_size_clamped_to_100(big_conn):\n    expected = [f\"K{i:03d}\" for i in range(249, -1, -1)]\n    assert ids(search_tickets(big_conn, \"C0100\", page_size=500)) == expected[:100]\n    # offset uses the clamped size too\n    assert ids(search_tickets(big_conn, \"C0100\", page=2, page_size=500)) == expected[100:200]\n    assert ids(search_tickets(big_conn, \"C0100\", page=3, page_size=101)) == expected[200:]\n\n\ndef test_page_past_the_end_is_empty(conn):\n    assert search_tickets(conn, \"C0042\", page=2) == []\n\n\n@pytest.mark.parametrize(\"kwargs\", [\n    {\"page\": 0}, {\"page\": -1}, {\"page_size\": 0}, {\"page_size\": -5},\n])\ndef test_page_and_page_size_below_one_raise(conn, kwargs):\n    with pytest.raises(ValueError):\n        search_tickets(conn, \"C0042\", **kwargs)\n\n\n# TS-4\ndef test_newest_first_with_ticket_id_tiebreak(conn):\n    conn.executemany(\"INSERT INTO tickets VALUES (?, ?, ?, ?)\", [\n        (\"T5\", \"C0042\", \"open\", \"2027-02-02T10:00:00Z\"),\n        (\"T4\", \"C0042\", \"open\", \"2027-02-02T10:00:00Z\"),\n    ])\n    assert ids(search_tickets(conn, \"C0042\")) == [\"T5\", \"T4\", \"T2\", \"T1\"]\n\n\ndef test_row_shape(conn):\n    assert search_tickets(conn, \"C0007\") == [{\n        \"ticket_id\": \"T3\", \"customer_id\": \"C0007\", \"status\": \"open\",\n        \"created_utc\": \"2027-02-03T10:00:00Z\",\n    }]\n"
+ }
+}

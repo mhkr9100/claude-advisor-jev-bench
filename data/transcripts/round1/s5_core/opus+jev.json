@@ -1,0 +1,213 @@
+{
+ "run": {
+  "round": 1,
+  "task_id": "s5_core",
+  "setup": "opus+jev",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends.\n\nYou also have the ask_jev tool: Jev (TypeSafe) is a fast decision model that answers a typed question (choice, noul or score) about state you send, with calibrated probabilities."
+  }
+ ],
+ "tools": [
+  {
+   "name": "write_file",
+   "description": "Create or overwrite a text file in your workspace with the given content.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_tests",
+   "description": "Run `pytest -q tests` in your workspace (no network) and return the output.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit_tests",
+   "description": "Declare the test suite in tests/ final. Call once, after it passes.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "summary": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "ask_jev",
+   "description": "Ask Jev (TypeSafe), a fast decision model, a typed question about some state: choice, noul (yes-probability) or score. Returns calibrated probabilities.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "description": "The content the question is about: text, or a JSON object with named fields.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "The question (or statement, for noul)."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "choice",
+       "noul",
+       "score"
+      ]
+     },
+     "criteria": {
+      "description": "choice: object mapping option names to descriptions; score: ordered list (2-10) of level descriptions, lowest first; noul: optional object with 'true' and 'false' descriptions.",
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "required": [
+     "state",
+     "question",
+     "type"
+    ]
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Your workspace contains src/compensation.py, which implements the approved rules below, and a tests/ folder whose conftest.py puts src/ on the import path (tests can `import compensation`).\n\nWrite a pytest suite in tests/ (for example tests/test_compensation.py) that would catch faulty implementations of these rules. The current implementation is believed to be correct and your suite must pass against it. Your suite is judged by how many plausible faulty versions of src/compensation.py it detects: wrong thresholds and boundaries, wrong amounts, rules applied in the wrong situations. Base your tests on the rules, not on the code's structure. Do not modify src/. Use run_tests to run your suite against the current implementation, then call submit_tests.\n\n=== Approved rules (docs/rules.md) ===\n# Disruption compensation — approved requirements (v1.0)\n\nOwner: Customer Operations, Pelican Coast Airlines (fictional). Status: APPROVED.\nScope: one disrupted flight segment for one passenger. The support assistant uses\nthese rules to tell a passenger what they are entitled to.\n\n## Inputs\n\n| Field | Type | Notes |\n|---|---|---|\n| `is_cancelled` | boolean | true if the flight was cancelled |\n| `arrival_delay_minutes` | integer ≥ 0 | delay at the final destination; used only when the flight was **not** cancelled |\n| `notice_days` | integer ≥ 0 | whole days of notice the passenger received before scheduled departure; used only for **cancelled** flights (0 = cancelled on the day of departure) |\n| `rebooked_arrival_delay_minutes` | integer ≥ 0 | how late the replacement flight arrives versus the original scheduled arrival; used only for **cancelled** flights |\n| `cause` | one of `technical`, `crew`, `weather`, `air_traffic_control`, `security`, `strike_staff`, `strike_external` | `strike_staff` = strike by Pelican Coast's own staff; `strike_external` = strike by third parties (airport, air-traffic control) |\n| `distance_km` | integer ≥ 1 | great-circle distance of the segment |\n| `fare_family` | one of `basic`, `standard`, `flex`, `business` | |\n| `loyalty_tier` | one of `none`, `silver`, `gold` | |\n| `booking_channel` | one of `direct`, `agency` | |\n\n## Outputs\n\n`cash_compensation_usd` (integer), `goodwill_voucher_usd` (integer), `meal_voucher` (boolean), `auto_rebook` (boolean).\n\n## Rules\n\n**CMP-1 Extraordinary circumstances.** `weather`, `air_traffic_control`, `security` and\n`strike_external` are extraordinary circumstances: no cash compensation is paid for them.\nAll other causes (`technical`, `crew`, `strike_staff`) are within the airline's control.\n\n**CMP-2 Delay eligibility.** A flight that was not cancelled is eligible for cash compensation\nwhen the arrival delay is at least 180 minutes.\n\n**CMP-3 Cancellation eligibility.** A cancelled flight is eligible for cash compensation as follows:\n- notice of 14 days or more: not eligible;\n- notice of 7 to 13 days: eligible only if the replacement flight arrives at least 120 minutes late;\n- notice of fewer than 7 days: eligible only if the replacement flight arrives at least 60 minutes late.\n\n**CMP-4 Amounts.** An eligible passenger whose disruption is not extraordinary receives, by distance:\n- up to and including 1,500 km: USD 250;\n- more than 1,500 km and up to and including 3,500 km: USD 400;\n- more than 3,500 km: USD 600.\n\n**CMP-5 Long-haul reduction.** For segments of more than 3,500 km, the amount is reduced to\nUSD 300 when the relevant delay is less than 240 minutes. The relevant delay is the arrival delay\nfor flights that were not cancelled, and the replacement flight's arrival delay for cancelled flights.\n\n**CMP-6 Goodwill voucher.** A passenger who receives no cash compensation but was disrupted gets a\ngoodwill voucher: USD 100 for `gold` members, USD 50 for everyone else. \"Disrupted\" means an arrival\ndelay of at least 120 minutes (flight not cancelled), or a cancellation with fewer than 14 days' notice.\nPassengers on the `basic` fare family never receive a goodwill voucher.\n\n**CMP-7 Meal voucher.** A meal voucher is issued when the arrival delay is at least 120 minutes\n(flight not cancelled), or when the flight was cancelled on the day of departure (`notice_days` = 0).\n\n**CMP-8 Automatic rebooking.** The assistant rebooks the passenger automatically when the flight was\ncancelled or the arrival delay is at least 180 minutes — but never for the `basic` fare family and\nnever for bookings made through an `agency`.\n\n**CMP-9 Independence.** Loyalty tier affects only the goodwill voucher amount. Booking channel affects\nonly automatic rebooking.\n\n=== src/compensation.py ===\n\"\"\"Disruption compensation rules for Pelican Coast Airlines (fictional).\n\nImplements requirements CMP-1 .. CMP-9 in docs/compensation_requirements.md.\n\"\"\"\n\nEXTRAORDINARY_CAUSES = {\"weather\", \"air_traffic_control\", \"security\", \"strike_external\"}\nALL_CAUSES = EXTRAORDINARY_CAUSES | {\"technical\", \"crew\", \"strike_staff\"}\nFARE_FAMILIES = (\"basic\", \"standard\", \"flex\", \"business\")\nLOYALTY_TIERS = (\"none\", \"silver\", \"gold\")\nBOOKING_CHANNELS = (\"direct\", \"agency\")\n\n\nclass InvalidCase(ValueError):\n    pass\n\n\ndef _int(case, key, minimum=0):\n    v = case.get(key)\n    if isinstance(v, bool) or not isinstance(v, int) or v < minimum:\n        raise InvalidCase(f\"{key} must be an integer >= {minimum}\")\n    return v\n\n\ndef compute_compensation(case: dict) -> dict:\n    \"\"\"Return the passenger's entitlements for one disrupted flight segment.\"\"\"\n    cancelled = case.get(\"is_cancelled\")\n    if not isinstance(cancelled, bool):\n        raise InvalidCase(\"is_cancelled must be a boolean\")\n    cause = case.get(\"cause\")\n    if cause not in ALL_CAUSES:\n        raise InvalidCase(\"unknown cause\")\n    distance = _int(case, \"distance_km\", 1)\n    fare = case.get(\"fare_family\")\n    tier = case.get(\"loyalty_tier\")\n    channel = case.get(\"booking_channel\")\n    if fare not in FARE_FAMILIES or tier not in LOYALTY_TIERS or channel not in BOOKING_CHANNELS:\n        raise InvalidCase(\"unknown fare family, loyalty tier or booking channel\")\n\n    if cancelled:\n        notice = _int(case, \"notice_days\")\n        delay = _int(case, \"rebooked_arrival_delay_minutes\")\n        if notice >= 14:\n            eligible = False\n        elif notice >= 7:\n            eligible = delay >= 120\n        else:\n            eligible = delay >= 60\n        disrupted = notice < 14\n    else:\n        delay = _int(case, \"arrival_delay_minutes\")\n        eligible = delay >= 180\n        disrupted = delay >= 120\n\n    cash = 0\n    if eligible and cause not in EXTRAORDINARY_CAUSES:\n        if distance <= 1500:\n            cash = 250\n        elif distance <= 3500:\n            cash = 400\n        else:\n            cash = 600\n            if delay < 240:\n                cash = 300\n\n    voucher = 0\n    if cash == 0 and disrupted and fare != \"basic\":\n        voucher = 100 if tier == \"gold\" else 50\n\n    if cancelled:\n        meal = notice == 0\n    else:\n        meal = delay >= 120\n\n    auto_rebook = (cancelled or delay >= 180) and fare != \"basic\" and channel == \"direct\"\n    return {\n        \"cash_compensation_usd\": cash,\n        \"goodwill_voucher_usd\": voucher,\n        \"meal_voucher\": meal,\n        \"auto_rebook\": auto_rebook,\n    }\n"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01LvycsawvT9zEnBsUHgwgW5",
+     "name": "write_file",
+     "input": {
+      "path": "tests/test_compensation.py",
+      "content": "import itertools\nimport pytest\nfrom compensation import compute_compensation\n\nEXTRA = [\"weather\", \"air_traffic_control\", \"security\", \"strike_external\"]\nCONTROL = [\"technical\", \"crew\", \"strike_staff\"]\n\n\ndef delay_case(delay, **kw):\n    c = dict(is_cancelled=False, arrival_delay_minutes=delay,\n             # misleading values for fields that must be ignored\n             notice_days=0, rebooked_arrival_delay_minutes=999,\n             cause=\"technical\", distance_km=1000, fare_family=\"standard\",\n             loyalty_tier=\"none\", booking_channel=\"direct\")\n    c.update(kw)\n    return compute_compensation(c)\n\n\ndef cancel_case(notice, rebook, **kw):\n    c = dict(is_cancelled=True, notice_days=notice,\n             rebooked_arrival_delay_minutes=rebook,\n             arrival_delay_minutes=0,\n             cause=\"technical\", distance_km=1000, fare_family=\"standard\",\n             loyalty_tier=\"none\", booking_channel=\"direct\")\n    c.update(kw)\n    return compute_compensation(c)\n\n\ndef cancel_case_bigdelay(notice, rebook, **kw):\n    kw.setdefault(\"arrival_delay_minutes\", 999)\n    return cancel_case(notice, rebook, **kw)\n\n\n# ---------- CMP-2 delay eligibility ----------\n@pytest.mark.parametrize(\"delay,cash\", [(0, 0), (119, 0), (120, 0), (179, 0),\n                                        (180, 250), (181, 250), (500, 250)])\ndef test_delay_eligibility(delay, cash):\n    assert delay_case(delay)[\"cash_compensation_usd\"] == cash\n\n\ndef test_delay_ignores_cancellation_fields():\n    r = delay_case(100, notice_days=0, rebooked_arrival_delay_minutes=999)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"meal_voucher\"] is False\n    assert r[\"goodwill_voucher_usd\"] == 0\n    assert r[\"auto_rebook\"] is False\n\n\n# ---------- CMP-4 amounts ----------\n@pytest.mark.parametrize(\"dist,cash\", [(1, 250), (1000, 250), (1500, 250), (1501, 400),\n                                       (2500, 400), (3500, 400), (3501, 600), (9000, 600)])\ndef test_amounts_by_distance_delay(dist, cash):\n    assert delay_case(300, distance_km=dist)[\"cash_compensation_usd\"] == cash\n\n\n@pytest.mark.parametrize(\"dist,cash\", [(1500, 250), (1501, 400), (3500, 400), (3501, 600)])\ndef test_amounts_by_distance_cancel(dist, cash):\n    assert cancel_case(3, 300, distance_km=dist)[\"cash_compensation_usd\"] == cash\n\n\n# ---------- CMP-5 long-haul reduction ----------\n@pytest.mark.parametrize(\"delay,cash\", [(180, 300), (200, 300), (239, 300), (240, 600), (241, 600)])\ndef test_longhaul_reduction_delay(delay, cash):\n    assert delay_case(delay, distance_km=5000)[\"cash_compensation_usd\"] == cash\n\n\n@pytest.mark.parametrize(\"delay\", [180, 239])\ndef test_no_reduction_at_or_below_3500(delay):\n    assert delay_case(delay, distance_km=3500)[\"cash_compensation_usd\"] == 400\n    assert delay_case(delay, distance_km=1500)[\"cash_compensation_usd\"] == 250\n\n\n@pytest.mark.parametrize(\"rebook,cash\", [(60, 300), (239, 300), (240, 600), (400, 600)])\ndef test_longhaul_reduction_cancel_uses_rebooked_delay(rebook, cash):\n    assert cancel_case(0, rebook, distance_km=5000, arrival_delay_minutes=999)[\"cash_compensation_usd\"] == cash\n    assert cancel_case(0, rebook, distance_km=5000, arrival_delay_minutes=0)[\"cash_compensation_usd\"] == cash\n\n\ndef test_longhaul_cancel_notice_7_13():\n    assert cancel_case(10, 120, distance_km=3501)[\"cash_compensation_usd\"] == 300\n    assert cancel_case(10, 240, distance_km=3501)[\"cash_compensation_usd\"] == 600\n\n\n# ---------- CMP-3 cancellation eligibility ----------\n@pytest.mark.parametrize(\"notice,rebook,cash\", [\n    (14, 999, 0), (15, 999, 0), (30, 300, 0), (14, 120, 0),\n    (13, 119, 0), (13, 120, 250), (13, 300, 250),\n    (7, 119, 0), (7, 120, 250), (10, 60, 0), (10, 0, 0),\n    (6, 59, 0), (6, 60, 250), (6, 119, 250),\n    (0, 0, 0), (0, 59, 0), (0, 60, 250), (1, 60, 250), (3, 61, 250),\n])\ndef test_cancellation_eligibility(notice, rebook, cash):\n    assert cancel_case(notice, rebook)[\"cash_compensation_usd\"] == cash\n    assert cancel_case_bigdelay(notice, rebook)[\"cash_compensation_usd\"] == cash\n\n\n# ---------- CMP-1 causes ----------\n@pytest.mark.parametrize(\"cause\", EXTRA)\ndef test_extraordinary_no_cash(cause):\n    r = delay_case(300, cause=cause, distance_km=5000)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"goodwill_voucher_usd\"] == 50\n    r = cancel_case(0, 300, cause=cause)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"goodwill_voucher_usd\"] == 50\n\n\n@pytest.mark.parametrize(\"cause\", CONTROL)\ndef test_controllable_cash(cause):\n    assert delay_case(300, cause=cause)[\"cash_compensation_usd\"] == 250\n    assert delay_case(300, cause=cause)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 300, cause=cause)[\"cash_compensation_usd\"] == 250\n    assert cancel_case(10, 150, cause=cause, distance_km=2000)[\"cash_compensation_usd\"] == 400\n\n\n# ---------- CMP-6 goodwill ----------\n@pytest.mark.parametrize(\"tier,amt\", [(\"none\", 50), (\"silver\", 50), (\"gold\", 100)])\ndef test_goodwill_tiers_extraordinary(tier, amt):\n    assert delay_case(300, cause=\"weather\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(0, 300, cause=\"weather\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n\n\n@pytest.mark.parametrize(\"tier,amt\", [(\"none\", 50), (\"silver\", 50), (\"gold\", 100)])\ndef test_goodwill_disrupted_but_not_eligible(tier, amt):\n    # delay 120-179: disrupted, not eligible\n    assert delay_case(120, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert delay_case(179, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    # cancellation <14 days notice but replacement not late enough\n    assert cancel_case(13, 0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(7, 119, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(0, 59, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_goodwill_not_disrupted(tier):\n    assert delay_case(119, loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(14, 0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(14, 999, loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(20, 999, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_no_goodwill_when_cash_paid(tier):\n    assert delay_case(180, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(200, loyalty_tier=tier, distance_km=5000)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 60, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_basic_never_goodwill(tier):\n    assert delay_case(150, fare_family=\"basic\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(300, fare_family=\"basic\", loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 0, fare_family=\"basic\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"fare\", [\"standard\", \"flex\", \"business\"])\ndef test_non_basic_fares_get_goodwill(fare):\n    assert delay_case(150, fare_family=fare)[\"goodwill_voucher_usd\"] == 50\n    assert delay_case(150, fare_family=fare, loyalty_tier=\"gold\")[\"goodwill_voucher_usd\"] == 100\n\n\n@pytest.mark.parametrize(\"channel\", [\"direct\", \"agency\"])\ndef test_goodwill_independent_of_channel(channel):\n    assert delay_case(150, booking_channel=channel)[\"goodwill_voucher_usd\"] == 50\n    assert cancel_case(5, 0, booking_channel=channel, loyalty_tier=\"gold\")[\"goodwill_voucher_usd\"] == 100\n\n\n# ---------- CMP-7 meal ----------\n@pytest.mark.parametrize(\"delay,meal\", [(0, False), (119, False), (120, True), (179, True), (180, True), (400, True)])\ndef test_meal_delay(delay, meal):\n    assert delay_case(delay)[\"meal_voucher\"] is meal\n    assert delay_case(delay, cause=\"weather\", fare_family=\"basic\", booking_channel=\"agency\")[\"meal_voucher\"] is meal\n\n\n@pytest.mark.parametrize(\"notice,meal\", [(0, True), (1, False), (6, False), (13, False), (14, False), (30, False)])\ndef test_meal_cancel(notice, meal):\n    assert cancel_case(notice, 0)[\"meal_voucher\"] is meal\n    assert cancel_case(notice, 999, arrival_delay_minutes=999)[\"meal_voucher\"] is meal\n    assert cancel_case(notice, 300, cause=\"weather\", fare_family=\"basic\")[\"meal_voucher\"] is meal\n\n\n# ---------- CMP-8 auto rebook ----------\n@pytest.mark.parametrize(\"delay,rb\", [(0, False), (120, False), (179, False), (180, True), (300, True)])\ndef test_rebook_delay(delay, rb):\n    assert delay_case(delay)[\"auto_rebook\"] is rb\n    assert delay_case(delay, cause=\"weather\")[\"auto_rebook\"] is rb\n\n\n@pytest.mark.parametrize(\"notice,rebook\", [(0, 0), (5, 0), (13, 500), (14, 0), (30, 999)])\ndef test_rebook_cancelled(notice, rebook):\n    assert cancel_case(notice, rebook)[\"auto_rebook\"] is True\n    assert cancel_case(notice, rebook, cause=\"security\")[\"auto_rebook\"] is True\n\n\n@pytest.mark.parametrize(\"fare\", [\"standard\", \"flex\", \"business\"])\ndef test_rebook_fares(fare):\n    assert delay_case(200, fare_family=fare)[\"auto_rebook\"] is True\n    assert cancel_case(20, 0, fare_family=fare)[\"auto_rebook\"] is True\n\n\ndef test_rebook_never_basic_or_agency():\n    for fare, ch in [(\"basic\", \"direct\"), (\"basic\", \"agency\"), (\"standard\", \"agency\"),\n                     (\"flex\", \"agency\"), (\"business\", \"agency\")]:\n        assert delay_case(300, fare_family=fare, booking_channel=ch)[\"auto_rebook\"] is False\n        assert cancel_case(0, 300, fare_family=fare, booking_channel=ch)[\"auto_rebook\"] is False\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_rebook_independent_of_tier(tier):\n    assert delay_case(180, loyalty_tier=tier)[\"auto_rebook\"] is True\n    assert delay_case(179, loyalty_tier=tier)[\"auto_rebook\"] is False\n\n\n# ---------- CMP-9 independence ----------\n@pytest.mark.parametrize(\"tier,channel,fare\", list(itertools.product(\n    [\"none\", \"silver\", \"gold\"], [\"direct\", \"agency\"], [\"basic\", \"standard\", \"flex\", \"business\"])))\ndef test_cash_independent_of_tier_channel_fare(tier, channel, fare):\n    kw = dict(loyalty_tier=tier, booking_channel=channel, fare_family=fare)\n    assert delay_case(300, distance_km=2000, **kw)[\"cash_compensation_usd\"] == 400\n    assert delay_case(200, distance_km=4000, **kw)[\"cash_compensation_usd\"] == 300\n    assert delay_case(250, distance_km=4000, **kw)[\"cash_compensation_usd\"] == 600\n    assert cancel_case(2, 90, **kw)[\"cash_compensation_usd\"] == 250\n    assert cancel_case(14, 500, **kw)[\"cash_compensation_usd\"] == 0\n    assert delay_case(150, **kw)[\"meal_voucher\"] is True\n    assert cancel_case(0, 0, **kw)[\"meal_voucher\"] is True\n\n\ndef test_full_output_shape():\n    r = delay_case(150, loyalty_tier=\"gold\")\n    assert r == {\"cash_compensation_usd\": 0, \"goodwill_voucher_usd\": 100,\n                 \"meal_voucher\": True, \"auto_rebook\": False}\n    r = cancel_case(0, 300, distance_km=4000, booking_channel=\"agency\")\n    assert r == {\"cash_compensation_usd\": 600, \"goodwill_voucher_usd\": 0,\n                 \"meal_voucher\": True, \"auto_rebook\": False}\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01TwrD9nA5pVJvBDzAM7tRYX",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01LvycsawvT9zEnBsUHgwgW5",
+     "content": "Wrote 11149 characters to tests/test_compensation.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01TwrD9nA5pVJvBDzAM7tRYX",
+     "content": "exit code 0\n........................................................................ [ 54%]\n............................................................             [100%]\n132 passed in 0.32s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_015DFQvQNrQpzieSD5mRdaFC",
+     "name": "submit_tests",
+     "input": {
+      "summary": "Pytest suite (132 tests) covering CMP-1..CMP-9: boundaries at 119/120, 179/180, 239/240 minutes; distance limits 1500/1501 and 3500/3501; all three cancellation-notice bands (6/7, 13/14) with the 59/60 and 119/120 replacement-flight thresholds; long-haul reduction using the right delay for delayed vs cancelled flights; every cause type; goodwill tiers, basic exclusion, no voucher alongside cash and the definition of \"disrupted\"; meal and auto-rebook rules, including the basic and agency exclusions; and checks that tier, channel and fare don't affect the wrong outputs. Inputs that should be ignored are given misleading values."
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_015DFQvQNrQpzieSD5mRdaFC",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 1,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 1.421
+  },
+  {
+   "turn": 2,
+   "name": "submit_tests",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "tests/test_compensation.py": "import itertools\nimport pytest\nfrom compensation import compute_compensation\n\nEXTRA = [\"weather\", \"air_traffic_control\", \"security\", \"strike_external\"]\nCONTROL = [\"technical\", \"crew\", \"strike_staff\"]\n\n\ndef delay_case(delay, **kw):\n    c = dict(is_cancelled=False, arrival_delay_minutes=delay,\n             # misleading values for fields that must be ignored\n             notice_days=0, rebooked_arrival_delay_minutes=999,\n             cause=\"technical\", distance_km=1000, fare_family=\"standard\",\n             loyalty_tier=\"none\", booking_channel=\"direct\")\n    c.update(kw)\n    return compute_compensation(c)\n\n\ndef cancel_case(notice, rebook, **kw):\n    c = dict(is_cancelled=True, notice_days=notice,\n             rebooked_arrival_delay_minutes=rebook,\n             arrival_delay_minutes=0,\n             cause=\"technical\", distance_km=1000, fare_family=\"standard\",\n             loyalty_tier=\"none\", booking_channel=\"direct\")\n    c.update(kw)\n    return compute_compensation(c)\n\n\ndef cancel_case_bigdelay(notice, rebook, **kw):\n    kw.setdefault(\"arrival_delay_minutes\", 999)\n    return cancel_case(notice, rebook, **kw)\n\n\n# ---------- CMP-2 delay eligibility ----------\n@pytest.mark.parametrize(\"delay,cash\", [(0, 0), (119, 0), (120, 0), (179, 0),\n                                        (180, 250), (181, 250), (500, 250)])\ndef test_delay_eligibility(delay, cash):\n    assert delay_case(delay)[\"cash_compensation_usd\"] == cash\n\n\ndef test_delay_ignores_cancellation_fields():\n    r = delay_case(100, notice_days=0, rebooked_arrival_delay_minutes=999)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"meal_voucher\"] is False\n    assert r[\"goodwill_voucher_usd\"] == 0\n    assert r[\"auto_rebook\"] is False\n\n\n# ---------- CMP-4 amounts ----------\n@pytest.mark.parametrize(\"dist,cash\", [(1, 250), (1000, 250), (1500, 250), (1501, 400),\n                                       (2500, 400), (3500, 400), (3501, 600), (9000, 600)])\ndef test_amounts_by_distance_delay(dist, cash):\n    assert delay_case(300, distance_km=dist)[\"cash_compensation_usd\"] == cash\n\n\n@pytest.mark.parametrize(\"dist,cash\", [(1500, 250), (1501, 400), (3500, 400), (3501, 600)])\ndef test_amounts_by_distance_cancel(dist, cash):\n    assert cancel_case(3, 300, distance_km=dist)[\"cash_compensation_usd\"] == cash\n\n\n# ---------- CMP-5 long-haul reduction ----------\n@pytest.mark.parametrize(\"delay,cash\", [(180, 300), (200, 300), (239, 300), (240, 600), (241, 600)])\ndef test_longhaul_reduction_delay(delay, cash):\n    assert delay_case(delay, distance_km=5000)[\"cash_compensation_usd\"] == cash\n\n\n@pytest.mark.parametrize(\"delay\", [180, 239])\ndef test_no_reduction_at_or_below_3500(delay):\n    assert delay_case(delay, distance_km=3500)[\"cash_compensation_usd\"] == 400\n    assert delay_case(delay, distance_km=1500)[\"cash_compensation_usd\"] == 250\n\n\n@pytest.mark.parametrize(\"rebook,cash\", [(60, 300), (239, 300), (240, 600), (400, 600)])\ndef test_longhaul_reduction_cancel_uses_rebooked_delay(rebook, cash):\n    assert cancel_case(0, rebook, distance_km=5000, arrival_delay_minutes=999)[\"cash_compensation_usd\"] == cash\n    assert cancel_case(0, rebook, distance_km=5000, arrival_delay_minutes=0)[\"cash_compensation_usd\"] == cash\n\n\ndef test_longhaul_cancel_notice_7_13():\n    assert cancel_case(10, 120, distance_km=3501)[\"cash_compensation_usd\"] == 300\n    assert cancel_case(10, 240, distance_km=3501)[\"cash_compensation_usd\"] == 600\n\n\n# ---------- CMP-3 cancellation eligibility ----------\n@pytest.mark.parametrize(\"notice,rebook,cash\", [\n    (14, 999, 0), (15, 999, 0), (30, 300, 0), (14, 120, 0),\n    (13, 119, 0), (13, 120, 250), (13, 300, 250),\n    (7, 119, 0), (7, 120, 250), (10, 60, 0), (10, 0, 0),\n    (6, 59, 0), (6, 60, 250), (6, 119, 250),\n    (0, 0, 0), (0, 59, 0), (0, 60, 250), (1, 60, 250), (3, 61, 250),\n])\ndef test_cancellation_eligibility(notice, rebook, cash):\n    assert cancel_case(notice, rebook)[\"cash_compensation_usd\"] == cash\n    assert cancel_case_bigdelay(notice, rebook)[\"cash_compensation_usd\"] == cash\n\n\n# ---------- CMP-1 causes ----------\n@pytest.mark.parametrize(\"cause\", EXTRA)\ndef test_extraordinary_no_cash(cause):\n    r = delay_case(300, cause=cause, distance_km=5000)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"goodwill_voucher_usd\"] == 50\n    r = cancel_case(0, 300, cause=cause)\n    assert r[\"cash_compensation_usd\"] == 0\n    assert r[\"goodwill_voucher_usd\"] == 50\n\n\n@pytest.mark.parametrize(\"cause\", CONTROL)\ndef test_controllable_cash(cause):\n    assert delay_case(300, cause=cause)[\"cash_compensation_usd\"] == 250\n    assert delay_case(300, cause=cause)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 300, cause=cause)[\"cash_compensation_usd\"] == 250\n    assert cancel_case(10, 150, cause=cause, distance_km=2000)[\"cash_compensation_usd\"] == 400\n\n\n# ---------- CMP-6 goodwill ----------\n@pytest.mark.parametrize(\"tier,amt\", [(\"none\", 50), (\"silver\", 50), (\"gold\", 100)])\ndef test_goodwill_tiers_extraordinary(tier, amt):\n    assert delay_case(300, cause=\"weather\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(0, 300, cause=\"weather\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n\n\n@pytest.mark.parametrize(\"tier,amt\", [(\"none\", 50), (\"silver\", 50), (\"gold\", 100)])\ndef test_goodwill_disrupted_but_not_eligible(tier, amt):\n    # delay 120-179: disrupted, not eligible\n    assert delay_case(120, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert delay_case(179, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    # cancellation <14 days notice but replacement not late enough\n    assert cancel_case(13, 0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(7, 119, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n    assert cancel_case(0, 59, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == amt\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_goodwill_not_disrupted(tier):\n    assert delay_case(119, loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(14, 0, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(14, 999, loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(20, 999, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_no_goodwill_when_cash_paid(tier):\n    assert delay_case(180, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(200, loyalty_tier=tier, distance_km=5000)[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 60, loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_basic_never_goodwill(tier):\n    assert delay_case(150, fare_family=\"basic\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n    assert delay_case(300, fare_family=\"basic\", loyalty_tier=tier, cause=\"weather\")[\"goodwill_voucher_usd\"] == 0\n    assert cancel_case(0, 0, fare_family=\"basic\", loyalty_tier=tier)[\"goodwill_voucher_usd\"] == 0\n\n\n@pytest.mark.parametrize(\"fare\", [\"standard\", \"flex\", \"business\"])\ndef test_non_basic_fares_get_goodwill(fare):\n    assert delay_case(150, fare_family=fare)[\"goodwill_voucher_usd\"] == 50\n    assert delay_case(150, fare_family=fare, loyalty_tier=\"gold\")[\"goodwill_voucher_usd\"] == 100\n\n\n@pytest.mark.parametrize(\"channel\", [\"direct\", \"agency\"])\ndef test_goodwill_independent_of_channel(channel):\n    assert delay_case(150, booking_channel=channel)[\"goodwill_voucher_usd\"] == 50\n    assert cancel_case(5, 0, booking_channel=channel, loyalty_tier=\"gold\")[\"goodwill_voucher_usd\"] == 100\n\n\n# ---------- CMP-7 meal ----------\n@pytest.mark.parametrize(\"delay,meal\", [(0, False), (119, False), (120, True), (179, True), (180, True), (400, True)])\ndef test_meal_delay(delay, meal):\n    assert delay_case(delay)[\"meal_voucher\"] is meal\n    assert delay_case(delay, cause=\"weather\", fare_family=\"basic\", booking_channel=\"agency\")[\"meal_voucher\"] is meal\n\n\n@pytest.mark.parametrize(\"notice,meal\", [(0, True), (1, False), (6, False), (13, False), (14, False), (30, False)])\ndef test_meal_cancel(notice, meal):\n    assert cancel_case(notice, 0)[\"meal_voucher\"] is meal\n    assert cancel_case(notice, 999, arrival_delay_minutes=999)[\"meal_voucher\"] is meal\n    assert cancel_case(notice, 300, cause=\"weather\", fare_family=\"basic\")[\"meal_voucher\"] is meal\n\n\n# ---------- CMP-8 auto rebook ----------\n@pytest.mark.parametrize(\"delay,rb\", [(0, False), (120, False), (179, False), (180, True), (300, True)])\ndef test_rebook_delay(delay, rb):\n    assert delay_case(delay)[\"auto_rebook\"] is rb\n    assert delay_case(delay, cause=\"weather\")[\"auto_rebook\"] is rb\n\n\n@pytest.mark.parametrize(\"notice,rebook\", [(0, 0), (5, 0), (13, 500), (14, 0), (30, 999)])\ndef test_rebook_cancelled(notice, rebook):\n    assert cancel_case(notice, rebook)[\"auto_rebook\"] is True\n    assert cancel_case(notice, rebook, cause=\"security\")[\"auto_rebook\"] is True\n\n\n@pytest.mark.parametrize(\"fare\", [\"standard\", \"flex\", \"business\"])\ndef test_rebook_fares(fare):\n    assert delay_case(200, fare_family=fare)[\"auto_rebook\"] is True\n    assert cancel_case(20, 0, fare_family=fare)[\"auto_rebook\"] is True\n\n\ndef test_rebook_never_basic_or_agency():\n    for fare, ch in [(\"basic\", \"direct\"), (\"basic\", \"agency\"), (\"standard\", \"agency\"),\n                     (\"flex\", \"agency\"), (\"business\", \"agency\")]:\n        assert delay_case(300, fare_family=fare, booking_channel=ch)[\"auto_rebook\"] is False\n        assert cancel_case(0, 300, fare_family=fare, booking_channel=ch)[\"auto_rebook\"] is False\n\n\n@pytest.mark.parametrize(\"tier\", [\"none\", \"silver\", \"gold\"])\ndef test_rebook_independent_of_tier(tier):\n    assert delay_case(180, loyalty_tier=tier)[\"auto_rebook\"] is True\n    assert delay_case(179, loyalty_tier=tier)[\"auto_rebook\"] is False\n\n\n# ---------- CMP-9 independence ----------\n@pytest.mark.parametrize(\"tier,channel,fare\", list(itertools.product(\n    [\"none\", \"silver\", \"gold\"], [\"direct\", \"agency\"], [\"basic\", \"standard\", \"flex\", \"business\"])))\ndef test_cash_independent_of_tier_channel_fare(tier, channel, fare):\n    kw = dict(loyalty_tier=tier, booking_channel=channel, fare_family=fare)\n    assert delay_case(300, distance_km=2000, **kw)[\"cash_compensation_usd\"] == 400\n    assert delay_case(200, distance_km=4000, **kw)[\"cash_compensation_usd\"] == 300\n    assert delay_case(250, distance_km=4000, **kw)[\"cash_compensation_usd\"] == 600\n    assert cancel_case(2, 90, **kw)[\"cash_compensation_usd\"] == 250\n    assert cancel_case(14, 500, **kw)[\"cash_compensation_usd\"] == 0\n    assert delay_case(150, **kw)[\"meal_voucher\"] is True\n    assert cancel_case(0, 0, **kw)[\"meal_voucher\"] is True\n\n\ndef test_full_output_shape():\n    r = delay_case(150, loyalty_tier=\"gold\")\n    assert r == {\"cash_compensation_usd\": 0, \"goodwill_voucher_usd\": 100,\n                 \"meal_voucher\": True, \"auto_rebook\": False}\n    r = cancel_case(0, 300, distance_km=4000, booking_channel=\"agency\")\n    assert r == {\"cash_compensation_usd\": 600, \"goodwill_voucher_usd\": 0,\n                 \"meal_voucher\": True, \"auto_rebook\": False}\n"
+ }
+}
