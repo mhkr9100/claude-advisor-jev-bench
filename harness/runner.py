@@ -82,17 +82,29 @@ class Runner:
         return os.path.join(d, f"{code}.json")
 
     def load_round(self, rnd):
-        done = {(r["round"], r["task_id"], r["setup"]) for r in read_jsonl(self.runs_path)}
+        """Runs of round rnd. Besides the tasks the registry assigns to the round, runs of other tasks already
+        started in this round (a first request was sent) are loaded so they finish and every paid request is
+        metered (amendment A2). In the breadth round, a (task, set-up) pair that already has a finished run in any
+        round is not run again."""
+        rows = read_jsonl(self.runs_path)
+        done = {(r["round"], r["task_id"], r["setup"]) for r in rows}
+        done_any = {(r["task_id"], r["setup"]) for r in rows}
         states = {}
-        from tasks import get_tasks
+        from tasks import BREADTH_ROUNDS, get_tasks
         round_ids = {t.id for t in get_tasks(round_no=rnd)}
         for t in self.tasks:
-            if t.id not in round_ids:
-                continue
             for s in self.setups:
                 if (rnd, t.id, s["id"]) in done:
                     continue
                 p = self.state_path(rnd, t.id, s["code"])
+                if t.id not in round_ids:
+                    if os.path.exists(p):
+                        st = json.load(open(p))
+                        if st.get("first_sent_utc"):
+                            states[st["key"]] = st
+                    continue
+                if rnd in BREADTH_ROUNDS and (t.id, s["id"]) in done_any:
+                    continue
                 if os.path.exists(p):
                     st = json.load(open(p))
                 else:
@@ -360,12 +372,18 @@ class Runner:
         return tot
 
     def main(self):
+        from tasks import BREADTH_ROUNDS
         ensure_docker()
         for rnd in range(1, self.args.rounds + 1):
             started = any(r["round"] == rnd for r in read_jsonl(self.runs_path)) or any(
                 c.get("round") == rnd for c in self.chunk_events().values())
             if rnd == 1:
                 need_a, need_t = C.ROUND1_PROJECTION_USD, C.ROUND1_PROJECTION_JEV_USD
+            elif rnd in BREADTH_ROUNDS:
+                r1 = self.core_cost(1)
+                ratio = r1["anthropic"] / C.SIZING_CENTRAL_CORE_USD
+                need_a = C.ROUND_GATE_MARGIN * C.SIZING_CENTRAL_BREADTH_USD * ratio
+                need_t = C.ROUND_GATE_MARGIN * max(self.core_cost(r)["typesafe"] for r in range(1, rnd))
             else:
                 prev = [self.core_cost(r) for r in range(1, rnd)]
                 need_a = C.ROUND_GATE_MARGIN * max(p["anthropic"] for p in prev)

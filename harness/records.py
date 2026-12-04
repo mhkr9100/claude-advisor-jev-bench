@@ -35,7 +35,10 @@ def run_record(st: dict, task, setup: dict, g: dict, data_dir: str) -> dict:
     reqs = g.get("requirements") or []
     score = float(g.get("score") or 0.0)
     return {
-        "round": st["round"], "track": task.track, "step": task.step, "step_name": task.step_name,
+        "round": st["round"], "tier": task.tier,
+        "pre_amendment": (st.get("first_sent_utc") or "9") < C.A2_CUTOFF_UTC,
+        "phase": "pre_A2" if (st.get("first_sent_utc") or "9") < C.A2_CUTOFF_UTC else "post_A2",
+        "track": task.track, "step": task.step, "step_name": task.step_name,
         "task_id": task.id, "task_source": task.source, "setup": setup["id"], "setup_kind": setup["kind"],
         "executor": setup["executor"], "advisor": setup["advisor"], "jev": setup["jev"],
         "end_status": st["end_status"], "score": round(score, 6), "correct": score >= 1.0 - 1e-9,

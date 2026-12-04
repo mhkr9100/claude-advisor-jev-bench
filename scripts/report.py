@@ -33,7 +33,9 @@ def main():
     ids = [s["id"] for s in C.SETUPS]
     cells = defaultdict(dict)
     for r in runs:
-        cells[(r["round"], r["task_id"])][r["setup"]] = r
+        # breadth tasks are run once: their cell spans rounds (amendment A2); core cells are per round
+        key = ("breadth", r["task_id"]) if r["task_id"].endswith("_breadth") else (r["round"], r["task_id"])
+        cells[key][r["setup"]] = r
     complete = {k: v for k, v in cells.items() if set(v) >= set(ids)}
     incomplete = sorted(k for k in cells if k not in complete)
     use = [r for k, v in complete.items() for r in v.values()]

@@ -180,11 +180,18 @@ TYPESAFE_STOP_AT = 5.00
 ROUND1_PROJECTION_USD = 64.13
 ROUND1_PROJECTION_JEV_USD = 0.05
 ROUND_GATE_MARGIN = 1.10
+# Amendment A2: the order changed at this time (runner stopped). Runs whose first request was sent before it, and
+# calls in batches submitted before it, carry pre_amendment = true / phase = "pre_A2".
+A2_CUTOFF_UTC = "2026-12-04T22:21:43Z"
+# Breadth round projection: sizing central breadth cost (round-1 total minus core, scripts/sizing.py) scaled by the
+# measured / estimated ratio of round-1 core cost.
+SIZING_CENTRAL_CORE_USD = 35.84
+SIZING_CENTRAL_BREADTH_USD = 28.29
 
 # ---------------------------------------------------------------------------
 # Run parameters.
 # ---------------------------------------------------------------------------
-ROUNDS = 3
+ROUNDS = 4  # core rounds 1-3, then the breadth round 4 (amendment A2)
 SHUFFLE_SEED = 20261204          # submission order of runs within a round
 BATCH_MAX_REQUESTS = 400         # requests per submitted batch (chunk)
 POLL_SECONDS = 30

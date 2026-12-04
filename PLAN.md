@@ -33,16 +33,23 @@ Models: Haiku `claude-haiku-5-5`, Sonnet `claude-sonnet-5-5`, Opus `claude-opus-
   "Model compatibility" (read 2026-12-04).
 - Set-up ids and short codes (`s00`..`s27`) are defined in `harness/config.py`.
 
-## 3. Design (approved "hybrid" plan)
+## 3. Design (approved "hybrid" plan; order amended by A2)
 
 | tier | tasks | rounds |
 |---|---|---|
 | core | 1 short hard task per lifecycle step (9: `s1_core` .. `s9_core`) + 1 long multi-step task of about 8 tool turns (`d1_ops_long`) | 1, 2, 3 |
-| breadth | a second, different short hard task per step (9: `s1_breadth` .. `s9_breadth`) | 1 only |
+| breadth | a second, different short hard task per step (9: `s1_breadth` .. `s9_breadth`) | once, in the breadth round (round 4 in the data), last, only if the round gate admits it |
 
-- **Round 1** runs core + breadth: 19 tasks x 28 set-ups = 532 runs.
-- **Rounds 2 and 3** run core only: 10 tasks x 28 set-ups = 280 runs each.
-- **Maximum total:** 1,092 runs.
+**Order (amendment A2, 2026-12-04):**
+
+1. Round 1: core, 10 tasks x 28 set-ups = 280 runs.
+2. Round 2: core.
+3. Round 3: core.
+4. Breadth round: 9 tasks x 28 set-ups = 252 runs, run once.
+
+- **Earlier order:** the pre-registration first ran breadth in round 1, alongside core. A2 records why and how the
+  order changed. Breadth runs that had already started before A2 are kept, and each breadth cell still has exactly
+  one run per set-up.
 - **Why this design:** the first approved plan (5 short tasks per step plus 2 long tasks, all run 3 times) did not
   fit the cap by arithmetic. The harness author stopped before any paid call. Hemanth then chose this design with
   the recorded procedure in `decision/`.
@@ -220,15 +227,19 @@ supported in batches: batch-processing.md says "Tool use, including all server t
 | high | $132.11 / $95.42 | $73.51 / $53.37 | $73.51 / $53.37 | $279.13 | $202.16 |
 
 - **Per-task breakdown:** in `data/sizing.json`.
-- **Round 1 fits:** the central round-1 estimate is $64.13 at cap-meter pricing, at most the $77 stop. Per
-  Hemanth's rule, round 1 may start.
-- **At the central estimate, rounds 2 and 3 will not run.** After round 1, about $12.87 of headroom would remain.
-  The round gate needs 1.10 x $35.84 = $39.42. So the core tasks would be run once, with no repeats.
-  - Repeats happen only if actual costs come in near the low scenario. At low, round 1 costs $32.27, leaving $44.73,
-    and the gate needs $19.94, so round 2 starts; round 3 would need another $19.94 against about $26.60 left.
-  - Repeats are also more likely if the Batch discount applies to advisor iterations as well. The cap meter does not
-    assume it.
-  - This was reported to Hemanth before round 1 started.
+- **Columns under A2:** the "round 1" column above is the pre-A2 round 1 (core + breadth). Under the A2 order, each
+  core round costs $35.84 at central (low $18.13, high $73.51). The breadth round costs $28.29 at central, which is
+  the round-1 total minus core ($14.14 low, $58.60 high).
+- **Round 1 fits** at every scenario except high: central $35.84, at most the $77 stop.
+- **Expected outcome at central cost under A2:**
+  - Core rounds 1 and 2 run, at $71.68.
+  - Round 3 needs 1.10 x $35.84 = $39.42 but would have about $5.30 left, so the gate refuses it.
+  - The breadth round needs about $31 and is refused too.
+  - So: core run about twice, with little or no breadth. At the low scenario, all three core rounds ($54.39) and part
+    of breadth fit.
+- **Measured so far (A2):** core costs measured before A2 ran below the central estimate (see A2).
+- **Pre-A2 statement:** the pre-registration said that, under the old order, rounds 2 and 3 would likely not run at
+  central cost. That was reported to Hemanth, who chose A2.
 - **Jev:** a few hundred thousand input tokens at most, about $0.01, far under its $5.00 cap.
 
 ## 9. Rounds, caps and equal data
@@ -270,13 +281,15 @@ A round starts only if the remaining Anthropic headroom covers the round's proje
 
 - **Round 1:** the central sizing estimate, $64.13.
 - **Rounds 2 and 3:** 1.10 x the largest measured cap-meter cost of the core tasks in any earlier round.
+- **Breadth round (A2):** 1.10 x the sizing central breadth cost ($28.29), scaled by the ratio of measured to
+  estimated round-1 core cost (measured / $35.84).
 
 The same rule applies to the Jev meter.
 
 ### Equal data
 
-Every set-up always keeps equal complete runs. The analysis uses only (round, task) cells in which all 28 set-ups
-finished. If money runs out mid-round, the unfinished cells are excluded for every set-up and listed in
+Every set-up always keeps equal complete runs. The analysis uses only cells in which all 28 set-ups finished:
+(round, task) cells for core tasks, and task cells (one run per set-up, whatever round) for breadth tasks. If money runs out mid-round, the unfinished cells are excluded for every set-up and listed in
 `data/incomplete_units.jsonl`.
 
 ### Errors are never scored
@@ -312,7 +325,7 @@ Primary data:
 
 - **Core score:** a set-up's core score on a step is the mean of its scores on that step's core task over the
   complete rounds. The run-to-run range (min–max) is reported with it.
-- **Breadth score:** the round-1 score on the breadth task, reported next to the core score.
+- **Breadth score:** the score of the single breadth run, reported next to the core score.
 - **Long task:** reported as its own row ("long").
 
 Rules:
@@ -384,3 +397,57 @@ All runs done and pushed by 2026-12-06 23:00 UTC. Whatever is complete then is p
    `read()` first. It is fixed in `harness/api.py`. No treatment, prompt, setting or check changed.
 3. **New script.** `scripts/status.py` was added. It is a read-only progress summary.
 4. **Observed Batch turnaround.** The first plumbing batch ended 52 seconds after creation.
+
+### A2 — 2026-12-04, 22:21 UTC: run the core repeats first (Hemanth's decision)
+
+**Decision.**
+
+- **What changed:** the run order. Rounds 1, 2 and 3 now run the 10 core tasks. The 9 breadth tasks run once, last,
+  in a breadth round (round 4 in the data), only if the round gate admits it.
+- **Why:** Hemanth decided on 4 Dec to prioritise run-to-run repeats. Repeats were the credibility criterion weighted
+  highest (0.30) in the decision record in `decision/`.
+- **The trigger:** the pre-registered sizing showed that, under the old order, the core repeats would probably not be
+  affordable.
+- **Expected outcome at central cost:** core run about twice, with little or no breadth (section 8).
+- **Not changed:** tasks, prompts, settings, checks and set-ups.
+
+**What ran before the change.** Round 1 under the old order (core + breadth in one round) ran from 21:42:48 to
+22:21:43 UTC, when the runner was stopped:
+
+- **Requests sent:** 714 requests in 8 benchmark batches (the plumbing check is not included).
+- **Spend at the stop:** $13.50 on the cap meter, $11.26 billing estimate; Jev $0.
+- **Core cells complete for all 28 set-ups:** s1_core, s2_core, s3_core, s4_core, s5_core, s6_core, s8_core.
+- **Core cells partial:**
+  - s7_core: 25 of 28 finished;
+  - s9_core and d1_ops_long: in progress, none finished.
+- **Breadth:**
+  - 9 s1_breadth runs finished;
+  - 33 breadth requests sent in all (28 for s1_breadth, 5 for s2_breadth).
+- **In flight at the stop:** one batch (`msgbatch_01BVqqrBuujPAmg5g91rB211`) of 83 requests (28 s9_core, 28
+  d1_ops_long, 19 s1_breadth, 5 s2_breadth, 3 s7_core). Its results are collected and logged when the runner
+  resumes.
+
+**Treatment of those results.**
+
+- **Nothing re-run or discarded:** every result above is kept and labelled with its timestamps. No result was re-run
+  or discarded because of its outcome.
+- **What continues:** runs already started finish under the same settings, because they are paid. That includes the
+  started breadth runs, which count toward their breadth cells. No new breadth run starts before the breadth round.
+- **Breadth round:** set-ups that already have a finished breadth run are not run again.
+- **Labels:**
+  - `runs.jsonl` and `calls.jsonl` carry `pre_amendment` (true/false) and `phase` (`pre_A2` / `post_A2`);
+  - a run is `pre_A2` if its first request was sent before 22:21:43 UTC;
+  - a call is `pre_A2` if its batch was submitted before then;
+  - rows written before the flag existed were annotated by `scripts/annotate_phase.py`, which adds only these two
+    fields.
+- **Analysis:** the analysis can separate the phases. The pre-registered analysis pools them, because the treatment
+  of every run is identical.
+
+**Code changes.**
+
+- `tasks/__init__.py`: the round assignment.
+- `harness/runner.py`: loading already-started runs, skipping breadth pairs already done, and the breadth-round gate.
+- `harness/config.py`: rounds = 4, the A2 cutoff, the breadth projection.
+- `harness/agent.py`, `harness/records.py`: the phase flags.
+- `scripts/report.py`: breadth cells span rounds.
+- `scripts/annotate_phase.py`: new.

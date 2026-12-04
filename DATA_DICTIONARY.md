@@ -23,6 +23,7 @@ Summing `cost_usd` over the executor and advisor_iteration rows of a request giv
 | field | meaning |
 |---|---|
 | provider | `anthropic` or `typesafe` (selects the cap) |
+| pre_amendment, phase | true / `pre_A2` if the call's batch was submitted before amendment A2 (2026-12-04 22:21:43 UTC; see PLAN.md), else false / `post_A2` |
 | setup, setup_kind | set-up id (e.g. `sonnet+adv-opus+jev`) and kind (`solo`, `solo+jev`, `advisor`, `advisor+jev`) |
 | executor, advisor_model, jev_enabled | the set-up's models / Jev flag |
 | track, step, task_id, round | track 1 = short tasks, 2 = long task; lifecycle step 1-9; task id; round 1-3 |
@@ -49,7 +50,8 @@ Summing `cost_usd` over the executor and advisor_iteration rows of a request giv
 
 | field | meaning |
 |---|---|
-| round, track, step, step_name, task_id, task_source | what was run |
+| round, tier, track, step, step_name, task_id, task_source | what was run (tier `core` or `breadth`; breadth runs are in round 4, except those started before A2, in round 1) |
+| pre_amendment, phase | true / `pre_A2` if the run's first request was sent before amendment A2, else false / `post_A2` |
 | setup, setup_kind, executor, advisor, jev | set-up |
 | end_status | `submitted`, `ended_without_submit`, `max_tokens`, `refusal`, `request_limit` (runs halted by API, harness or grader errors are never scored and have no row; see PLAN.md section 9) |
 | score, correct | task score in [0, 1]; correct = score of exactly 1.0 |

@@ -102,7 +102,9 @@ def apply_result(meter: Meter, task, setup: dict, state: dict, res: dict, chunk:
     r = res["result"]
     rtype = r.get("type")
     base = _base_row(state, setup)
+    pre = (chunk.get("submitted_utc") or "") < C.A2_CUTOFF_UTC
     base.update(batch=chunk["batch"], batch_id=chunk["batch_id"], custom_id=cid, attempt=state["attempt"],
+                pre_amendment=pre, phase="pre_A2" if pre else "post_A2",
                 chunk_submitted_utc=chunk.get("submitted_utc"), chunk_ended_utc=chunk.get("ended_utc"),
                 latency_s=res.get("_latency_s"))
     if rtype != "succeeded":
@@ -189,6 +191,7 @@ def apply_result(meter: Meter, task, setup: dict, state: dict, res: dict, chunk:
         finish(state, "max_tokens")
         return
     if tool_uses:
+        state["_pre_amendment"] = pre
         results = run_tools(meter, task, setup, state, tool_uses)
         state["messages"].append({"role": "user", "content": results})
         if state["submission"] is not None:
@@ -231,6 +234,8 @@ def run_tools(meter: Meter, task, setup: dict, state: dict, tool_uses: list[dict
     results = []
     ctx = {k: v for k, v in _base_row(state, setup).items()}
     ctx["turn"] = state["n_requests"]
+    ctx["pre_amendment"] = bool(state.get("_pre_amendment"))
+    ctx["phase"] = "pre_A2" if ctx["pre_amendment"] else "post_A2"
     for u in tool_uses:
         name, inp = u.get("name"), u.get("input") if isinstance(u.get("input"), dict) else {}
         is_err = False
