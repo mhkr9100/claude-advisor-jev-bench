@@ -370,4 +370,17 @@ All runs done and pushed by 2026-12-06 23:00 UTC. Whatever is complete then is p
 
 ## Amendments
 
-(none yet)
+### A1 — 2026-12-04, before round 1 (no counted run affected)
+
+1. **Plumbing check took two requests.** The executor called the advisor and `ask_jev` in the same response.
+   - In that case the advisor runs at the start of the next request (advisor-tool.md, "Resuming a paused turn"), so
+     the first response had no `usage.iterations`.
+   - To verify the parse, the same throwaway conversation was continued with exactly one more request carrying the
+     Jev tool result. That request returned an `advisor_message` iteration (claude-haiku-5-5, 3,638 input and 352
+     output tokens) and an `advisor_redacted_result`.
+   - Totals: two Batch requests and one Jev call (noul 0.82), at a cost of about $0.0008 (cap meter) and $0.00001.
+   - The data is in `data/plumbing_check/`. It is not counted in results, but it is counted against the caps.
+2. **Harness fix found by the plumbing check.** `BatchBackend.results()` read the raw results stream without calling
+   `read()` first. It is fixed in `harness/api.py`. No treatment, prompt, setting or check changed.
+3. **New script.** `scripts/status.py` was added. It is a read-only progress summary.
+4. **Observed Batch turnaround.** The first plumbing batch ended 52 seconds after creation.

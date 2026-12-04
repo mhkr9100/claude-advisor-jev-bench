@@ -49,7 +49,7 @@ class BatchBackend:
 
     def results(self, batch_id: str) -> list[dict]:
         raw = client().beta.messages.batches.with_raw_response.results(batch_id, betas=BETAS)
-        text = raw.http_response.text
+        text = raw.http_response.read().decode("utf-8")
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
     def find_batch(self, custom_ids: list[str], created_after: str, known: set | None = None) -> str | None:

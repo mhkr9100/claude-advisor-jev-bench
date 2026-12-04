@@ -25,7 +25,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def main():
     d = os.path.join(ROOT, "data", "plumbing_check")
     os.makedirs(d, exist_ok=True)
-    if os.path.exists(os.path.join(d, "report.json")):
+    if os.path.exists(os.path.join(d, "report.json")) and json.load(open(os.path.join(d, "report.json")))[
+            "checks"].get("advisor_iteration_parsed"):
         print("plumbing check already done; not repeating")
         return 0
     ledger = os.path.join(d, "calls.jsonl")
@@ -42,8 +43,13 @@ def main():
     }
     be = BatchBackend()
     t0 = time.time()
-    bid = be.submit([{"custom_id": "plumbing_check_1", "params": params}])
-    print("submitted", bid, flush=True)
+    if len(sys.argv) > 1:  # resume: fetch the results of the batch already submitted (no new request is sent)
+        bid = sys.argv[1]
+    else:
+        bid = be.submit([{"custom_id": "plumbing_check_1", "params": params}])
+        with open(os.path.join(d, "batch_id.txt"), "w") as f:
+            f.write(bid + "\n")
+    print("batch", bid, flush=True)
     while be.poll(bid)["status"] != "ended":
         time.sleep(15)
     info = be.poll(bid)
@@ -67,8 +73,9 @@ def main():
                       iterations=iters, cost=row["cost_usd"], cost_cap=row["cost_cap_usd"],
                       advisor_results=[(b.get("content") or {}).get("type") for b in blocks
                                        if b.get("type") == "advisor_tool_result"])
-        jev = []
-        for b in blocks:
+        prev = json.load(open(os.path.join(d, "report.json"))) if os.path.exists(os.path.join(d, "report.json")) else {}
+        jev = prev.get("jev") or []
+        for b in ([] if jev else blocks):
             if b.get("type") == "tool_use" and b.get("name") == "ask_jev":
                 out, is_err, jrow = call_jev(meter, {"setup": "plumbing_check", "round": 0}, b.get("input") or {},
                                              ledger)
@@ -77,6 +84,47 @@ def main():
         report["jev"] = jev
         with open(os.path.join(d, "transcript.json"), "w") as f:
             json.dump({"request": params, "response": msg}, f, indent=1)
+    # The executor may call ask_jev in the same response that starts the advisor call; the advisor then runs at the
+    # start of the next request (advisor-tool.md, "Resuming a paused turn"). In that case the same throwaway
+    # conversation is continued with exactly one more request carrying the tool result, to see usage.iterations.
+    if report.get("jev") and not any(i["type"] == "advisor_message" for i in report.get("iterations", [])):
+        cont = dict(params)
+        tool_use = [b for b in msg["content"] if b.get("type") == "tool_use"][0]
+        out = json.dumps({"model": report["jev"][0]["model"], "answer": report["jev"][0]["answer"]})
+        cont["messages"] = params["messages"] + [{"role": "assistant", "content": msg["content"]},
+                                                 {"role": "user", "content": [{"type": "tool_result",
+                                                                               "tool_use_id": tool_use["id"],
+                                                                               "content": out}]}]
+        bid2 = open(os.path.join(d, "batch_id_2.txt")).read().strip() if os.path.exists(
+            os.path.join(d, "batch_id_2.txt")) else None
+        if not bid2:
+            bid2 = be.submit([{"custom_id": "plumbing_check_2", "params": cont}])
+            with open(os.path.join(d, "batch_id_2.txt"), "w") as f:
+                f.write(bid2 + "\n")
+        while be.poll(bid2)["status"] != "ended":
+            time.sleep(15)
+        res2 = be.results(bid2)[0]
+        report["continuation"] = {"batch_id": bid2, "result_type": res2["result"]["type"]}
+        if res2["result"]["type"] == "succeeded":
+            m2 = res2["result"]["message"]
+            it2 = price_usage(C.HAIKU, m2.get("usage") or {}, batch=True)
+            row2 = {"setup": "plumbing_check", "role": "executor+advisor (all iterations)", "batch": True,
+                    "batch_id": bid2, "custom_id": "plumbing_check_2", "round": 0, "usage_raw": m2.get("usage"),
+                    "iterations": it2, "cost_list_usd": round(sum(i["cost_list_usd"] for i in it2), 8),
+                    "cost_usd": round(sum(i["cost_usd"] for i in it2), 8),
+                    "cost_cap_usd": round(sum(i["cost_cap_usd"] for i in it2), 8), "stop_reason": m2.get("stop_reason"),
+                    "dedupe_key": f"{bid2}:plumbing", "sent_utc": now_utc()}
+            meter.record("anthropic", row2, ledger)
+            report["continuation"].update(
+                stop_reason=m2.get("stop_reason"), block_types=[b.get("type") for b in m2.get("content") or []],
+                iterations=it2, advisor_results=[(b.get("content") or {}).get("type") for b in m2.get("content") or []
+                                                 if b.get("type") == "advisor_tool_result"])
+            report["iterations"] = report.get("iterations", []) + it2
+            report["advisor_results"] = (report.get("advisor_results") or []) + report["continuation"]["advisor_results"]
+            with open(os.path.join(d, "transcript_2.json"), "w") as f:
+                json.dump({"request": cont, "response": m2}, f, indent=1)
+        else:
+            report["continuation"]["error"] = res2["result"]
     report["checks"] = {
         "advisor_iteration_parsed": any(i["type"] == "advisor_message" for i in report.get("iterations", [])),
         "advisor_result_types": report.get("advisor_results"),
