@@ -31,7 +31,7 @@ def now_utc() -> str:
 
 
 class Meter:
-    def __init__(self, data_dir: str):
+    def __init__(self, data_dir: str, extra_ledgers: list[str] | None = None, stop_at_anthropic: float | None = None):
         self.data_dir = data_dir
         self.path = os.path.join(data_dir, "calls.jsonl")
         self.lock = threading.Lock()
@@ -39,7 +39,9 @@ class Meter:
         self.reserved = {"anthropic": 0.0, "typesafe": 0.0}
         self.stop_at = {"anthropic": C.ANTHROPIC_STOP_AT, "typesafe": C.TYPESAFE_STOP_AT}
         self.logged_keys: set[str] = set()
-        for p in (self.path, os.path.join(data_dir, "plumbing_check", "calls.jsonl")):
+        if stop_at_anthropic is not None:
+            self.stop_at["anthropic"] = stop_at_anthropic
+        for p in [self.path, os.path.join(data_dir, "plumbing_check", "calls.jsonl")] + list(extra_ledgers or []):
             if os.path.exists(p):
                 with open(p) as f:
                     for line in f:

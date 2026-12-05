@@ -102,9 +102,9 @@ def apply_result(meter: Meter, task, setup: dict, state: dict, res: dict, chunk:
     r = res["result"]
     rtype = r.get("type")
     base = _base_row(state, setup)
-    pre = (chunk.get("submitted_utc") or "") < C.A2_CUTOFF_UTC
+    pre = (chunk.get("submitted_utc") or "") < C.A2_CUTOFF_UTC and not C.PHASE_OVERRIDE
     base.update(batch=chunk["batch"], batch_id=chunk["batch_id"], custom_id=cid, attempt=state["attempt"],
-                pre_amendment=pre, phase="pre_A2" if pre else "post_A2",
+                pre_amendment=pre, phase=C.PHASE_OVERRIDE or ("pre_A2" if pre else "post_A2"),
                 chunk_submitted_utc=chunk.get("submitted_utc"), chunk_ended_utc=chunk.get("ended_utc"),
                 latency_s=res.get("_latency_s"))
     if rtype != "succeeded":
@@ -209,7 +209,7 @@ def apply_result(meter: Meter, task, setup: dict, state: dict, res: dict, chunk:
 
 
 def _continue(state: dict, task) -> None:
-    if state["n_requests"] >= C.MAX_REQUESTS[task.track]:
+    if state["n_requests"] >= (getattr(task, "max_requests", None) or C.MAX_REQUESTS[task.track]):
         finish(state, "request_limit")
     else:
         state["status"] = "ready"

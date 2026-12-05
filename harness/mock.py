@@ -48,7 +48,8 @@ class MockBackend:
 
     def __init__(self, raw_dir):
         from tasks import get_tasks
-        self.tasks = {t.id: t for t in get_tasks(include_depth=True, all_tiers=True)}
+        from tasks.hard import get_hard_tasks
+        self.tasks = {t.id: t for t in get_tasks(include_depth=True, all_tiers=True) + get_hard_tasks()}
         self.dir = raw_dir
         os.makedirs(raw_dir, exist_ok=True)
 

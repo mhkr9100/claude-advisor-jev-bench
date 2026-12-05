@@ -34,8 +34,14 @@ def run(task, submission, edits):
 
 def main():
     ensure_docker()
+    hard = "--hard" in sys.argv
     results, bad = [], 0
-    for t in get_tasks():
+    if hard:
+        from tasks.hard import get_hard_tasks
+        tasks = get_hard_tasks()
+    else:
+        tasks = get_tasks()
+    for t in tasks:
         g_sub, g_edits = t.gold()
         g = run(t, g_sub, g_edits)
         e = run(t, None, {})
@@ -49,8 +55,8 @@ def main():
             bad += not ok
             results.append({"task": t.id, "check": name, "ok": ok, "score": score, "info": info})
             print(f"{'ok ' if ok else 'BAD'} {t.id:12s} {name:45s} score={score:.3f}" + (f" {info}" if info else ""))
-    os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
-    with open(os.path.join(ROOT, "data", "check_validation.json"), "w") as f:
+    os.makedirs(os.path.join(ROOT, "data", "hard_ext" if hard else ""), exist_ok=True)
+    with open(os.path.join(ROOT, "data", "hard_ext" if hard else "", "check_validation.json"), "w") as f:
         json.dump({"n_checks": len(results), "n_failed": bad, "results": results}, f, indent=1)
     print(f"{len(results) - bad}/{len(results)} validations passed")
     return 1 if bad else 0

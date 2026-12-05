@@ -1,6 +1,6 @@
 # Third-party content
 
-Each exercise folder (`wordy/`, `affine-cipher/`) holds files copied unchanged from the Aider polyglot benchmark,
+Each exercise folder (`wordy/`, `affine-cipher/`; and `pov/`, `rest-api/` for the hard extension, amendment A4) holds files copied unchanged from the Aider polyglot benchmark,
 https://github.com/Aider-AI/polyglot-benchmark, commit 7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f, directory
 `python/exercises/practice/<exercise>/`. The mapping is:
 

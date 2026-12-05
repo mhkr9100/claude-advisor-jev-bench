@@ -91,3 +91,22 @@ Summing `cost_usd` over the executor and advisor_iteration rows of a request giv
   sensitivity. `results_generated.md`: the data sections of RESULTS.md, from `scripts/results_md.py`.
 
 No file contains an API key. Every commit is scanned with `scripts/secret_scan.py`.
+
+## Hard extension (amendment A4): data/hard_ext/
+
+The extension writes the same files, with the same fields, into `data/hard_ext/`:
+
+- `calls.jsonl` / `calls.csv`;
+- `runs.jsonl` / `runs.csv`;
+- `batches.jsonl`;
+- `transcripts/`;
+- `runner.log`;
+- `check_validation.json`;
+- `report.json` / `report_tables.md`.
+
+Differences from the main run:
+
+- Every row has `phase: "hard_ext"` and `pre_amendment: false`, and every run row has `tier: "hard_ext"`.
+- Rounds are numbered 1–3 within the extension.
+- There are no Jev rows.
+- The spend cap counts the main run's ledgers plus the extension's.

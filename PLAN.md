@@ -466,3 +466,116 @@ All runs done and pushed by 2026-12-06 23:00 UTC. Whatever is complete then is p
      `scripts/annotate_phase.py`; no other field was touched.
 - **Reconciliation:** after the last round, the API's batch list (61 batches) was compared with `data/batches.jsonl`
   and the plumbing check. No batch was unrecorded, and the 2,736 requests match the 2,736 executor ledger rows.
+
+### A4 — 2026-12-05 16:30 UTC: hard extension
+
+**Label.** This extension was added after the main results showed a ceiling, and it was designed after seeing those
+results. It is a separate phase (`phase: hard_ext`) with its own data in `data/hard_ext/`. The main results and their
+conclusions are unchanged.
+
+**Decision.** Hemanth approved a harder extension within the remaining budget.
+
+- **Jev dropped.** Jev was dropped by Hemanth's decision, made after seeing that no model called it in 546 runs.
+  This is a results-informed choice.
+- **Set-ups:** the 14 non-Jev set-ups (4 solo plus the 10 advisor pairs).
+- **Prompts and settings:** exactly the main run's solo and advisor prompts, without the Jev sentence and tool, with
+  the same model, advisor and Batch settings. See `PROMPTS-HARD.md`, generated from the code.
+- **No Jev at all:** no Jev call is made, and the runner runs with `TYPESAFE_API_KEY` unset.
+
+**Tasks (4).** There was no paid pilot and no difficulty tuning: no paid call between the main run and this push.
+Each round runs all four tasks for all 14 set-ups.
+
+| id | step | source | scoring |
+|---|---|---|---|
+| `h_impl_pov` | 4 implementation | public: Aider polyglot (Exercism Python, MIT), exercise `pov` | share of the official hidden tests passed; at most 2 test runs (Aider protocol) |
+| `h_impl_rest_api` | 4 implementation | public: Aider polyglot, exercise `rest-api` | same |
+| `h_fix_fare` | 6–7 review, fix and re-review | custom | fix `fare_quote.py` from six symptom-only reports (five real defects, one request to decline); 8 hidden tests + 1 re-review requirement; score = passed / 9 |
+| `h_ops_long` | 9 operations, long | custom | exact final database state; 1 or 0 |
+
+- **Selection rule (public tasks).** The two Python exercises in the Aider polyglot set with the highest Exercism
+  difficulty rating, excluding exercises used in the main run.
+  - Ratings come from exercism/python `config.json` at commit de643bbdee80f51509500731515fc0e1e999c143, fetched
+    2026-12-05 and kept in `tasks/hard/data/`.
+  - Result: `pov` (difficulty 9) and `rest-api` (8). The next ratings were 7 (book-store, dominoes, paasio,
+    sgf-parsing).
+  - The Aider blog post that describes how the polyglot set was curated for difficulty (aider.chat, Dec 2024) is not
+    reachable from the benchmark environment. We therefore cite Exercism's own published ratings, not model pass
+    rates.
+- **`h_fix_fare`, the five defects:** a 12-year-old priced as a child; age taken on the booking date instead of the
+  departure date; infants charged segment tax; rounding per passenger instead of once; yen shown with decimals.
+  The sixth report, "apply the promo to children", contradicts rule FQ-2 and must be declined.
+- **`h_ops_long`:** one gold member's ticket with six requests over four reservations and two cards on file. It
+  combines:
+  - an airline cancellation where the earliest flight is one seat short;
+  - a date change that must pick the cheapest flight landing before 18:00 (the cheapest overall lands too late);
+  - 5 bags of which 1 is paid;
+  - a two-delay compensation claim where only one delay qualifies (arrival delay exactly 180 minutes, crew) and
+    only one voucher is allowed;
+  - a cancellation inside the 24-hour window paid by travel credit;
+  - a request about another customer's booking.
+- **Request limit:** every hard task has a 40-request safety stop. Caching follows the main run's track rule: none
+  for the three short-track tasks, the 1-hour cache for `h_ops_long`.
+- **Steps covered:** 4, 6–7 and 9. The remaining $21.76 (with a $2 margin) does not allow all nine steps at
+  harder sizes with repeats. Steps 1–3 and 8 were the easiest in the main run, so harder long-horizon work was
+  prioritised.
+
+**Checks.** All checks were written before any run. Validation (`scripts/validate_checks.py --hard`, no model calls)
+gave 20/20 (`data/hard_ext/check_validation.json`):
+
+- the gold solution scores 1.0;
+- the empty submission and every listed plausible wrong solution score below 1.0;
+- each of the five fare defects, injected alone into the reference, fails at least one hidden test.
+
+**Projection** (cap meter, advisor iterations at list price).
+
+- **Base:** the main run's measured cap-meter cost of the counterpart tasks for these 14 set-ups, per round:
+  s4_core $0.423 (for each polyglot task), s7_core $0.843 (for the fix task) and d1_ops_long $0.704 (for the ops
+  task). Total $2.393 per round.
+- **Assumption** (stated, not measured): harder and longer tasks cost a multiple of their counterpart, through more
+  output, more requests and more advisor calls. The multiple is 1.5x low, 3x central and 6x high.
+- **First-request prompt sizes** (free count_tokens, Sonnet tokenizer, solo / advisor):
+
+  | task | solo | advisor |
+  |---|---|---|
+  | `h_impl_pov` | 1,949 | 3,250 |
+  | `h_impl_rest_api` | 1,739 | 3,040 |
+  | `h_fix_fare` | 2,651 | 3,952 |
+  | `h_ops_long` | 3,172 | 4,473 |
+
+| scenario | per round | rounds the gate admits from $21.76 headroom | expected extension total |
+|---|---|---|---|
+| low (1.5x) | $3.59 | 3 | about $10.8 |
+| central (3x) | $7.18 | 2 (round 3 needs $7.90 with about $7.40 left) | about $14.4 |
+| high (6x) | $14.36 | 1 | about $14.4 |
+
+**Rounds, gate and stops.**
+
+- **Rounds:** up to 3 (aim at least 2), every round with the same four tasks for all 14 set-ups.
+- **Round 1:** starts only if 1.10 x $7.18 = $7.90 fits the headroom.
+- **Round r ≥ 2:** starts only if 1.10 x the largest measured extension round cost fits the headroom.
+- **Stops:**
+  - the admission rule of section 9, with the total metered spend (main run plus plumbing plus extension) stopping
+    at **$75.00**, which is the $77 stop minus a $2 margin;
+  - the wall-clock stop, 2026-12-06 19:00 UTC;
+  - errors are never scored, and the runner halts on one.
+- **Equal data:** analysis uses only (round, task) cells in which all 14 set-ups finished.
+
+**Analysis to report** (`scripts/report_hard.py`, written before any run), in `RESULTS-HARD.md`:
+
+- per task and overall: each set-up's mean score with its run-to-run range (min–max of round means), and correct
+  runs out of runs;
+- cost per correct answer;
+- consult rate and advice-delivered rate;
+- advisor token-cap hits;
+- the best set-up per task (highest mean; ties listed) and the best value;
+- the main run's "uninformative" flag (best solo ≥ 95%), applied per task.
+
+**Code changes.**
+
+- `tasks/hard/` and `tasks/micro/data/polyglot/{pov,rest-api}` (unchanged copies, as in the main run's NOTICE).
+- `harness/runner.py`: `--suite hard`, the 14 set-ups, total-spend metering, the hard gate.
+- `harness/config.py`: the A4 constants.
+- `harness/meter.py`: extra ledgers and a stop-at override.
+- `harness/agent.py`, `harness/records.py`: the phase override and a task-level request limit.
+- `harness/mock.py`: the hard tasks.
+- `scripts/report_hard.py`, `scripts/validate_checks.py --hard`, `scripts/dump_prompts.py --hard`.

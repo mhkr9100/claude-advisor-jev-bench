@@ -200,3 +200,18 @@ TOOL_TIMEOUT_S = 120
 TOOL_WORKERS = 8
 BATCH_RETRIES = 3                # re-submissions of an errored/expired batch item
 STOP_SUBMITTING_UTC = "2026-12-06T19:00:00Z"  # wall-clock stop: no new requests after this (deadline 23:00 UTC)
+
+
+# ---------------------------------------------------------------------------
+# Hard extension (amendment A4, 2026-12-05; designed after the main results showed a ceiling).
+# 14 non-Jev set-ups, 4 harder tasks (tasks/hard), up to 3 rounds, separate data dir data/hard_ext/.
+# The cap meter counts ALL spend (main run + plumbing + extension). No new request is admitted unless total metered
+# spend + in-flight bounds <= HARD_STOP_AT ($75.00 = the $77 stop minus a $2 margin).
+# Round 1 projection (cap meter) = 3 x the main run's measured cap-meter cost of the counterpart tasks for these 14
+# set-ups: 3 x (2 x s4_core $0.423 + s7_core $0.843 + d1_ops_long $0.704) = $7.18. Rounds 2-3: 1.10 x the largest
+# measured round cost of the extension.
+# ---------------------------------------------------------------------------
+HARD_STOP_AT = 75.00
+HARD_ROUNDS = 3
+HARD_ROUND1_PROJECTION_USD = 7.18
+PHASE_OVERRIDE = None  # set to "hard_ext" by the runner for the extension

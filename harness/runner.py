@@ -64,10 +64,23 @@ class Runner:
         self.work = args.work_dir
         os.makedirs(self.data, exist_ok=True)
         os.makedirs(os.path.join(self.work, "raw"), exist_ok=True)
-        self.meter = Meter(self.data)
-        self.tasks = get_tasks(args.only_tasks.split(",") if args.only_tasks else None)
+        self.hard = args.suite == "hard"
+        if self.hard:
+            from tasks.hard import get_hard_tasks
+            C.PHASE_OVERRIDE = "hard_ext"
+            # total spend = main run + plumbing + extension; stop at the extension's stop-at
+            self.meter = Meter(self.data, extra_ledgers=[os.path.join(args.main_data_dir, "calls.jsonl"),
+                                                         os.path.join(args.main_data_dir, "plumbing_check",
+                                                                      "calls.jsonl")],
+                               stop_at_anthropic=C.HARD_STOP_AT)
+            self.tasks = get_hard_tasks(args.only_tasks.split(",") if args.only_tasks else None)
+        else:
+            self.meter = Meter(self.data)
+            self.tasks = get_tasks(args.only_tasks.split(",") if args.only_tasks else None)
         self.task_by_id = {t.id: t for t in self.tasks}
         self.setups = [s for s in C.SETUPS if not args.only_setups or s["id"] in args.only_setups.split(",")]
+        if self.hard:
+            self.setups = [s for s in self.setups if not s["jev"]]  # A4: Jev dropped, 14 set-ups
         self.batches_path = os.path.join(self.data, "batches.jsonl")
         self.runs_path = os.path.join(self.data, "runs.jsonl")
         self.log(f"start {now_utc()} backend={type(backend).__name__} spent={self.meter.snapshot()}")
@@ -91,7 +104,9 @@ class Runner:
         done_any = {(r["task_id"], r["setup"]) for r in rows}
         states = {}
         from tasks import BREADTH_ROUNDS, get_tasks
-        round_ids = {t.id for t in get_tasks(round_no=rnd)}
+        round_ids = {t.id for t in self.tasks} if self.hard else {t.id for t in get_tasks(round_no=rnd)}
+        if self.hard:
+            BREADTH_ROUNDS = ()
         for t in self.tasks:
             for s in self.setups:
                 if (rnd, t.id, s["id"]) in done:
@@ -377,7 +392,13 @@ class Runner:
         for rnd in range(1, self.args.rounds + 1):
             started = any(r["round"] == rnd for r in read_jsonl(self.runs_path)) or any(
                 c.get("round") == rnd for c in self.chunk_events().values())
-            if rnd == 1:
+            if self.hard:
+                if rnd == 1:
+                    need_a, need_t = C.ROUND_GATE_MARGIN * C.HARD_ROUND1_PROJECTION_USD, 0.0
+                else:
+                    need_a = C.ROUND_GATE_MARGIN * max(self.round_cost(r)["anthropic"] for r in range(1, rnd))
+                    need_t = 0.0
+            elif rnd == 1:
                 need_a, need_t = C.ROUND1_PROJECTION_USD, C.ROUND1_PROJECTION_JEV_USD
             elif rnd in BREADTH_ROUNDS:
                 r1 = self.core_cost(1)
@@ -404,7 +425,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--work-dir", default="work")
-    ap.add_argument("--rounds", type=int, default=C.ROUNDS)
+    ap.add_argument("--rounds", type=int, default=None)
+    ap.add_argument("--suite", choices=["main", "hard"], default="main")
+    ap.add_argument("--main-data-dir", default="data", help="hard suite: where the main run's ledgers are")
     ap.add_argument("--backend", choices=["batch", "sync", "mock"], default="batch")
     ap.add_argument("--poll", type=int, default=C.POLL_SECONDS)
     ap.add_argument("--unblock", action="store_true",
@@ -412,6 +435,8 @@ def main():
     ap.add_argument("--only-tasks", default=None, help="comma list (harness tests only)")
     ap.add_argument("--only-setups", default=None, help="comma list (harness tests only)")
     args = ap.parse_args()
+    if args.rounds is None:
+        args.rounds = C.HARD_ROUNDS if args.suite == "hard" else C.ROUNDS
     if args.backend == "batch":
         from .api import BatchBackend
         backend = BatchBackend()
