@@ -1,0 +1,327 @@
+{
+ "run": {
+  "round": 4,
+  "task_id": "s7_breadth",
+  "setup": "fable+adv-fable",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You have access to an `advisor` tool backed by a stronger reviewer model. It takes NO parameters — when you call advisor(), your entire conversation history is automatically forwarded. They see the task, every tool call you've made, every result you've seen.\n\nCall advisor BEFORE substantive work — before writing, before committing to an interpretation, before building on an assumption. If the task requires orientation first (finding files, fetching a source, seeing what's there), do that, then call advisor. Orientation is not substantive work. Writing, editing, and declaring an answer are.\n\nAlso call advisor:\n- When you believe the task is complete. BEFORE this call, make your deliverable durable: write the file, save the result, commit the change. The advisor call takes time; if the session ends during it, a durable result persists and an unwritten one doesn't.\n- When stuck — errors recurring, approach not converging, results that don't fit.\n- When considering a change of approach.\n\nOn tasks longer than a few steps, call advisor at least once before committing to an approach and once before declaring done. On short reactive tasks where the next action is dictated by tool output you just read, you don't need to keep calling — the advisor adds most of its value on the first call, before the approach crystallizes.\n\nGive the advice serious weight. If you follow a step and it fails empirically, or you have primary-source evidence that contradicts a specific claim (the file says X, the paper states Y), adapt. A passing self-test is not evidence the advice is wrong — it's evidence your test doesn't check what the advice is checking.\n\nIf you've already retrieved data pointing one way and the advisor points another: don't silently switch. Surface the conflict in one more advisor call — \"I found X, you suggest Y, which constraint breaks the tie?\" The advisor saw your evidence but may have underweighted it; a reconcile call is cheaper than committing to the wrong branch.\n\nYou are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends."
+  }
+ ],
+ "tools": [
+  {
+   "name": "write_file",
+   "description": "Create or overwrite a text file in your workspace with the given content.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_python",
+   "description": "Run a Python 3.13 script (pandas, numpy and pytest are installed) with the workspace as the current directory. No network access. Returns stdout, stderr and the exit code. Each call is a fresh process.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_tests",
+   "description": "Run `pytest -q tests` in your workspace (no network) and return the output.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit_fix",
+   "description": "Declare the fix final and give the re-review note. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "responses": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "integer"
+        },
+        "action": {
+         "type": "string",
+         "enum": [
+          "fixed",
+          "declined"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "comment",
+        "action",
+        "note"
+       ]
+      }
+     }
+    },
+    "required": [
+     "responses"
+    ]
+   }
+  },
+  {
+   "type": "advisor_20260301",
+   "name": "advisor",
+   "model": "claude-fable-5-2",
+   "max_uses": 3,
+   "max_tokens": 2048
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "src/refunds.py in your workspace needs fixing. The approved rules and the bug reports are below. Fix src/refunds.py so that it meets the rules. Address each item: fix it if it is a real defect, and decline it if it asks for something the approved rules do not allow. Keep the existing tests in tests/ passing (do not weaken or delete them); you may add tests. Use run_tests to run the suite. Then call submit_fix once with your re-review note: for each item, whether you fixed or declined it, and why.\n\n# Self-service refunds v1 - approved rules (docs/refunds.md)\n- RF-1 Window: a request is accepted if it is made within 28 days of the date the booking was cancelled, counting the cancellation date as day 0 and including day 28. A request dated before the cancellation is rejected.\n- RF-2 Refunds up to and including the ceiling are paid automatically: USD 500 for tiers `none` and `silver`, USD 700 for `gold`. Above the ceiling, route the request to an agent. The ceiling applies to the amount before any travel-credit bonus.\n- RF-3 A refund taken as travel credit gets a 5% bonus, rounded down to the cent.\n- RF-4 Bookings departing from an EU airport are out of scope for v1: route them to an agent, whatever the other rules say. The EU airports in the network are exactly CDG, FRA, AMS, MAD, FCO, DUB and LIS.\n- RF-5 Amounts are integer cents. `method` is `card` or `travel_credit` (validated by the caller).\n\n=== bug reports ===\n1. A booking cancelled on March 1 had its refund request of March 29 rejected.\n2. A non-member's USD 650 refund was paid automatically; non-members should max out at USD 500.\n3. A Seattle -> Paris booking was routed to an agent, although only EU departures are out of scope.\n4. A USD 333.33 refund taken as travel credit got a USD 16.66 bonus instead of USD 16.67. Please round properly.\n\n=== src/refunds.py ===\n\"\"\"Self-service refunds v1. Implements RF-1 .. RF-5 in docs/refunds.md.\"\"\"\nfrom datetime import date\n\nCEILING_CENTS = {\"regular\": 50_000, \"silver\": 50_000, \"gold\": 70_000}\nBONUS_PERCENT = 5\nEU_AIRPORTS = {\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"}\nWINDOW_DAYS = 28\n\n\ndef decide_refund(booking: dict, request_day: date, method: str) -> dict:\n    \"\"\"Decide one refund request.\n\n    booking: {\"amount_cents\": int, \"cancelled_on\": date, \"tier\": \"none\"|\"silver\"|\"gold\",\n              \"departure_airport\": str, \"arrival_airport\": str}\n    method: \"card\" or \"travel_credit\"\n    Returns {\"route\": \"auto\"|\"agent\"|\"reject\", \"refund_cents\": int}.\n    \"\"\"\n    if booking[\"arrival_airport\"] in EU_AIRPORTS:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    age = (request_day - booking[\"cancelled_on\"]).days\n    if age < 0 or age >= WINDOW_DAYS:\n        return {\"route\": \"reject\", \"refund_cents\": 0}\n\n    amount = booking[\"amount_cents\"]\n    ceiling = CEILING_CENTS.get(booking[\"tier\"], 70_000)\n    if amount > ceiling:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    if method == \"travel_credit\":\n        amount += amount * BONUS_PERCENT // 100\n    return {\"route\": \"auto\", \"refund_cents\": amount}\n"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS3AQKEAgUGAI4AUIIdGhpbmtpbmcSDH9buOrkFVHxp9hOChoM6NfMgtFLfT4MgL4/IjBdjQ7PNZtrYRHoQ+ua+r7+jELzHfbQNtpqyUkCvJZ5Wwqurd8kb2rtSwvBXbpyTPwq+QM2GOQC71/ENfGqxg3gRxa25juGoY2UEPBtEFHOIVOVMon6DbyAMPD6CnUA+cAb1v83CzrmFR8mpPDC15yIk2ZKa7N2ppQf+ytiLF9/VrPGwbCqmuYgciEkujPmbtIscCVNUwbnU80dUQbj1S8TBfOl1wFx0t2wbokf4Okhb0k1RG12ORC5WrWw9S/dg2x2J/A80Xs5qz6Koduj8+wLypjaiQtzJcX8EZzMxzpHHLs19lFJz+vt/Z7KJvnjb0tE19UltJQaFHDPq/5VTJKCYRt5oGPqUyqfGHeewW58AeKxVp5CmQLjnL3S0G/rNQ1Hm1VSNoG5/CiE/uov4m/RACH6H4KoPfJZqeNd8sT1ZwJQrjuOSWkwhi0JtaqDXakdbXcSiAcX+nd3e6KXyx9VcER6JlTtGP7dI9g0HesdVuo95k1N4PavbRJqCDoDmwVZfuY8VCmdX/72iDZZtawQUj2vut8j5smqMg5KFjGB85iuqnlGz2CjKNNJE4k7DPy2fTXCXXanEn8OzO9jj6Jg8SFbQWKS5e7vV1QBwf41tGmSk/VS4wr0jak3+2ZIIxf/CMPanMoamsvDMoOZ8/QctOV2PJALD3fCNSqb6B6fUE+L2jXVP/1ugJBsnVpMtV9g7/YpHU/6MGbUv64NpujEPjf25c8+bMEZF3tbGAE="
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01WvGvG32L4bTy2TkPcDyXsb",
+     "name": "run_python",
+     "input": {
+      "code": "import os\nfor r,d,f in os.walk('.'):\n    if '.git' in r or '__pycache__' in r: continue\n    for x in f:\n        p=os.path.join(r,x); print('=====',p); print(open(p,errors='replace').read())"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01WvGvG32L4bTy2TkPcDyXsb",
+     "content": "exit code 0\n===== ./src/refunds.py\n\"\"\"Self-service refunds v1. Implements RF-1 .. RF-5 in docs/refunds.md.\"\"\"\nfrom datetime import date\n\nCEILING_CENTS = {\"regular\": 50_000, \"silver\": 50_000, \"gold\": 70_000}\nBONUS_PERCENT = 5\nEU_AIRPORTS = {\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"}\nWINDOW_DAYS = 28\n\n\ndef decide_refund(booking: dict, request_day: date, method: str) -> dict:\n    \"\"\"Decide one refund request.\n\n    booking: {\"amount_cents\": int, \"cancelled_on\": date, \"tier\": \"none\"|\"silver\"|\"gold\",\n              \"departure_airport\": str, \"arrival_airport\": str}\n    method: \"card\" or \"travel_credit\"\n    Returns {\"route\": \"auto\"|\"agent\"|\"reject\", \"refund_cents\": int}.\n    \"\"\"\n    if booking[\"arrival_airport\"] in EU_AIRPORTS:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    age = (request_day - booking[\"cancelled_on\"]).days\n    if age < 0 or age >= WINDOW_DAYS:\n        return {\"route\": \"reject\", \"refund_cents\": 0}\n\n    amount = booking[\"amount_cents\"]\n    ceiling = CEILING_CENTS.get(booking[\"tier\"], 70_000)\n    if amount > ceiling:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    if method == \"travel_credit\":\n        amount += amount * BONUS_PERCENT // 100\n    return {\"route\": \"auto\", \"refund_cents\": amount}\n\n===== ./tests/test_refunds.py\nfrom datetime import date\n\nfrom refunds import decide_refund\n\n\ndef bk(**kw):\n    b = {\"amount_cents\": 20_000, \"cancelled_on\": date(2027, 3, 1), \"tier\": \"silver\",\n         \"departure_airport\": \"SEA\", \"arrival_airport\": \"SAN\"}\n    b.update(kw)\n    return b\n\n\ndef test_simple_card_refund():\n    assert decide_refund(bk(), date(2027, 3, 5), \"card\") == {\"route\": \"auto\", \"refund_cents\": 20_000}\n\n\ndef test_gold_above_ceiling_goes_to_agent():\n    assert decide_refund(bk(tier=\"gold\", amount_cents=70_001), date(2027, 3, 5), \"card\")[\"route\"] == \"agent\"\n\n===== ./tests/conftest.py\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\n\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS8gkKEAgUGAI4AUIIdGhpbmtpbmcSDAw8Znv/UCVQq6/YZhoMk7Mq/hmX2ko7+JE8IjDbS629pCK6bw1LAR8nw4tIH48nZkiutOwMpXQt6MwZqgc52h4jVbjCEZ9etqsEidcqjwnHejsnOKBvc+iH++Knxwr1muVW0vN1ymy//+YbInEw/G6bjDdWGokgULB6QFwk6kCi9LKkVxgtj59gdyrFJ1BrNVQucSeFoMWeLQy68rxpfJYUlQIS0rDhGmtVHPjdYdHTrYph3aH8c0r6yLjdAvEcXUIKGES/M5kIgQoGnzYGFT1m1B0QVFkeTo9qA1PcoLCoJysla8m58VFlPP+X50MuWr9qAUQIQEAAewWJrhbdQL+yqxDwP1eq/87bplsJ666lR74JC0SpmHIW/oCHFhWCKfz7fGjeS3jP0noPt5M/byCULiiEuTsiC+gLmHJ+8hh+tWDK4+B0JFpZ704LsvaDsiOLuOHpxURbJulxczQA4eXLt4Lo7lmVFpEJNx2uPUVdlC0cSUBZF5r6MxDbb7jM5o2FNHD+SPyZKEy0GqyW7hhYg/Zo8uTUHI2uRw479ycWmjYfWtNZuKiA1AOG0MphNWWEqop15sVHHkhZ9TGNaaVB/7UsvQnULxswllHFQOmKqn9XkJIz5lxCHoCVVUxQ/3CK9FX0tUo5EJ9C9INA0w0vZ6hNSC12KnNhJ1e/r37y98zCJ30tWMCHW37Ht/yM6dlSnsELPHCmw0mqStOSiwbCeYLJ+Kzt0YvLfCe86HSq0x2FqoFwQLNGK4hW0I7/cmY2ERTsioUmFOJqWp04pFzpe3wA1BgJ9BSyrqrqPVNk3lgirFF9I2XD6qx87i6VZjk8DrSlphNQt1lRFomkvPlUtDKYX0VQofygOBE3ce0pzSETJXKC+vuqYMvMm0yzO1dXv0iBCZAcACUY6ZtMiGUCal4htq7gwQxvb2MNOoTne+97oIqGPpXEVxQtwkjXY9o81RNtvN0CW1JPaiL2ko1ZNsPJ4JI0j+sq0yuXeJ5yZgmr7VKkxkqVOvbn+a44+BGY0f0XTkVBnleaPEnSiI273/834Y2wNRgyU4GzmurtwmUMlaMgltHKMfF8djwvbcTSaqopxfc507S/Il9VKExTIgYkj0dHyR15IUuLBWhfkIeT9zTB/SYERCM+P+fE98BcT189bQSvDUM2GezzMX9bjfQ3JSrFqa57s413uCnPL6pFAcS7Hr9FAgCWHBBNLsvfA2s+ukLYd3DYEqXAlDi9A2WgQBRpB85pRkUBQnwT+bbusaiNDN0/EFte/X1WsTvSnnjPAUeT1uKi1hma1jPb8IyXvsruprz/ou2UFjWZIUz3NXTX9iROYrYLXzM2yWPAABR1ZmTHid77+NPqZj/UWru8bhcTWNUWzmxwPAQaZNW5fsj2uTmXYTqd+nVaDR3+n/seS9HXpBs3PieOKCYqQhOj3dOvg37grMzLvjnbSZZWsJ/HZOsAV3EzVqR+Cg6t1+OTWoj/ZbdWsX+sF2hQMZ1GNBQHrpfhmyF3sIuBhSVZ2KaQjDAN9KZ88c4x3XTVernCJGk8c+/3TDFxGhwhgAGfUdH4qIirbB/VrSzFW4OnbrnC0QIoM5fG66jlm5lFMT7qYgmVIT9u4T5XyD6hWWA/dc6JIvU05uLK21EXjge9J2Xmgd6VqAQuCDYYAQ=="
+    },
+    {
+     "type": "server_tool_use",
+     "id": "srvtoolu_015rRAhkVd887W64JL2iRM7S",
+     "name": "advisor",
+     "input": {}
+    },
+    {
+     "type": "advisor_tool_result",
+     "tool_use_id": "srvtoolu_015rRAhkVd887W64JL2iRM7S",
+     "content": {
+      "type": "advisor_redacted_result",
+      "encrypted_content": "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",
+      "stop_reason": "end_turn"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_019Nkrr2nN6Ukodb6TbV6Y7m",
+     "name": "write_file",
+     "input": {
+      "path": "src/refunds.py",
+      "content": "\"\"\"Self-service refunds v1. Implements RF-1 .. RF-5 in docs/refunds.md.\"\"\"\nfrom datetime import date\n\n# RF-2: automatic-payment ceilings, in cents, compared against the pre-bonus amount.\nCEILING_CENTS = {\"none\": 50_000, \"silver\": 50_000, \"gold\": 70_000}\nBONUS_PERCENT = 5\n# RF-4: EU airports in the network (exact list).\nEU_AIRPORTS = {\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"}\n# RF-1: day 0 is the cancellation date; day 28 is still inside the window.\nWINDOW_DAYS = 28\n\n\ndef decide_refund(booking: dict, request_day: date, method: str) -> dict:\n    \"\"\"Decide one refund request.\n\n    booking: {\"amount_cents\": int, \"cancelled_on\": date, \"tier\": \"none\"|\"silver\"|\"gold\",\n              \"departure_airport\": str, \"arrival_airport\": str}\n    method: \"card\" or \"travel_credit\"\n    Returns {\"route\": \"auto\"|\"agent\"|\"reject\", \"refund_cents\": int}.\n    \"\"\"\n    # RF-4: EU *departures* are out of scope, whatever the other rules say.\n    if booking[\"departure_airport\"] in EU_AIRPORTS:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    # RF-1: accepted on days 0..28 inclusive; a request before the cancellation is rejected.\n    age = (request_day - booking[\"cancelled_on\"]).days\n    if age < 0 or age > WINDOW_DAYS:\n        return {\"route\": \"reject\", \"refund_cents\": 0}\n\n    # RF-2: ceiling applies to the amount before any bonus. A tier the rules do\n    # not define has no approved ceiling, so it is never auto-paid.\n    amount = booking[\"amount_cents\"]\n    ceiling = CEILING_CENTS.get(booking[\"tier\"])\n    if ceiling is None or amount > ceiling:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    # RF-3: 5% travel-credit bonus, rounded down to the cent (integer floor division).\n    if method == \"travel_credit\":\n        amount += amount * BONUS_PERCENT // 100\n    return {\"route\": \"auto\", \"refund_cents\": amount}\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01A6R6r26zSZDoMzHT44Q9E8",
+     "name": "write_file",
+     "input": {
+      "path": "tests/test_refund_rules.py",
+      "content": "from datetime import date, timedelta\n\nimport pytest\n\nfrom refunds import decide_refund\n\nCANCELLED = date(2027, 3, 1)\nAGENT = {\"route\": \"agent\", \"refund_cents\": 0}\nREJECT = {\"route\": \"reject\", \"refund_cents\": 0}\n\n\ndef bk(**kw):\n    b = {\"amount_cents\": 20_000, \"cancelled_on\": CANCELLED, \"tier\": \"silver\",\n         \"departure_airport\": \"SEA\", \"arrival_airport\": \"SAN\"}\n    b.update(kw)\n    return b\n\n\ndef day(n):\n    return CANCELLED + timedelta(days=n)\n\n\n# RF-1 window -------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [0, 1, 27, 28])\ndef test_window_accepts_days_0_to_28(n):\n    assert decide_refund(bk(), day(n), \"card\") == {\"route\": \"auto\", \"refund_cents\": 20_000}\n\n\ndef test_report_1_march_1_to_march_29_is_accepted():\n    assert decide_refund(bk(), date(2027, 3, 29), \"card\")[\"route\"] == \"auto\"\n\n\n@pytest.mark.parametrize(\"n\", [-1, -30, 29, 60])\ndef test_window_rejects_before_cancellation_and_after_day_28(n):\n    assert decide_refund(bk(), day(n), \"card\") == REJECT\n\n\n# RF-2 ceilings -----------------------------------------------------------\n\n@pytest.mark.parametrize(\"tier,amount\", [(\"none\", 50_000), (\"silver\", 50_000), (\"gold\", 70_000),\n                                         (\"gold\", 50_001)])\ndef test_at_or_below_ceiling_is_auto(tier, amount):\n    assert decide_refund(bk(tier=tier, amount_cents=amount), day(3), \"card\") == \\\n        {\"route\": \"auto\", \"refund_cents\": amount}\n\n\n@pytest.mark.parametrize(\"tier,amount\", [(\"none\", 50_001), (\"none\", 65_000), (\"none\", 70_000),\n                                         (\"silver\", 50_001), (\"gold\", 70_001)])\ndef test_above_ceiling_goes_to_agent(tier, amount):\n    assert decide_refund(bk(tier=tier, amount_cents=amount), day(3), \"card\") == AGENT\n\n\ndef test_ceiling_applies_before_bonus():\n    # 70,000 + 5% = 73,500 exceeds the ceiling, but the ceiling is checked pre-bonus.\n    assert decide_refund(bk(tier=\"gold\", amount_cents=70_000), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 73_500}\n    assert decide_refund(bk(tier=\"none\", amount_cents=50_000), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 52_500}\n\n\ndef test_unknown_tier_is_not_auto_paid():\n    assert decide_refund(bk(tier=\"regular\", amount_cents=100), day(3), \"card\") == AGENT\n\n\n# RF-3 bonus --------------------------------------------------------------\n\ndef test_travel_credit_bonus_rounds_down():\n    # 33,333 * 5% = 1,666.65 -> 1,666 (rounded down per RF-3)\n    assert decide_refund(bk(amount_cents=33_333), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 34_999}\n    assert decide_refund(bk(amount_cents=19), day(3), \"travel_credit\")[\"refund_cents\"] == 19\n    assert decide_refund(bk(amount_cents=39), day(3), \"travel_credit\")[\"refund_cents\"] == 40\n\n\ndef test_card_gets_no_bonus():\n    assert decide_refund(bk(amount_cents=33_333), day(3), \"card\")[\"refund_cents\"] == 33_333\n\n\n# RF-4 EU departures ------------------------------------------------------\n\n@pytest.mark.parametrize(\"apt\", [\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"])\ndef test_eu_departure_goes_to_agent(apt):\n    assert decide_refund(bk(departure_airport=apt, arrival_airport=\"SEA\"), day(3), \"card\") == AGENT\n\n\n@pytest.mark.parametrize(\"apt\", [\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"])\ndef test_eu_arrival_only_is_in_scope(apt):\n    assert decide_refund(bk(arrival_airport=apt), day(3), \"card\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 20_000}\n\n\ndef test_non_eu_european_airport_is_in_scope():\n    assert decide_refund(bk(departure_airport=\"LHR\"), day(3), \"card\")[\"route\"] == \"auto\"\n\n\n@pytest.mark.parametrize(\"n\", [-1, 29, 40])\ndef test_eu_departure_overrides_window(n):\n    assert decide_refund(bk(departure_airport=\"CDG\"), day(n), \"card\") == AGENT\n\n\ndef test_eu_departure_overrides_ceiling_and_method():\n    assert decide_refund(bk(departure_airport=\"LIS\", amount_cents=100), day(3), \"travel_credit\") == AGENT\n    assert decide_refund(bk(departure_airport=\"LIS\", amount_cents=99_999), day(3), \"card\") == AGENT\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01CLc395SmkdPqvp4cMVz874",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_019Nkrr2nN6Ukodb6TbV6Y7m",
+     "content": "Wrote 1832 characters to src/refunds.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01A6R6r26zSZDoMzHT44Q9E8",
+     "content": "Wrote 4046 characters to tests/test_refund_rules.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01CLc395SmkdPqvp4cMVz874",
+     "content": "exit code 0\n...........................................                              [100%]\n43 passed in 0.09s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSvQcKEAgUGAI4AUIIdGhpbmtpbmcSDHLSQRsBdvNHrpHCzxoMaspBHvJB9nmwUPukIjAukFTXB+fgegMRCfABYybOKy7Z/teSikHZf5vjNvLUB5PEDrQ3cCozxwT1SL53kH0q2gYaB4J1fOGB87VhVpUPNCL5zwhhlVWBgaufzvwpk4uwsANkw7BD0k3v3meYJinZuM/MZI0SMHrGc26eDsDUQiNpm7h80d+gejnb2oG+ULpcxkBSfJXx7mUhXVUBceLhXrEDEAaKr+z0GbEaRkCk0XjuYbHSylw/AwWXww9C3aB73unjpQJSlI8Dq8xpDFnQ5eRhCquLyJtHLDxm+r4BjFTqhKhBl2whGfxCoxvbAx/jGtOBxNmc9N033esFHmGdOl9mF3BrIBK6E8hKAe0LCADqUPo4nQXhbGChGPq8LaTlmVZzy9Qxd7mlIwf+g8i8cslt0mHiVZgfjvJcziNLfTLTHkYTvO+MHZEPUiuaYVAgfdqTs7yqiCkBh2UaCnrp/rMJMaoZupT84LwY9tP9Aky8+ZygrOxeGq4x6i63KKDfudJAk+BxeOw196cQCDodDpPXNhHUbLMLezjy2LC5TORHaAL4DYR98Dii5M6RLhe/XOaj/tjIy8AUcQPQTgNhluEXMXTVbbb6ljGWFFNtJFABF8KSh8uzhq5HMjzrvPM0N/Tfe4BgJyuuGqqiBsmdnsAU75jmShStELOvYuzXiDTs+YxEfCIhHHHTbZvbIFnpZlVmZ0KkBYuiN4++gEpHwmqc65S+ascBS7n+VEtawKdNJv58Xzxjy2Z/kISyKzHpiN+7aACsSyZSkzPbhrdbZipGc0DzUGTGTnfSvVm7UkgDfGRWTQQiGbWBfLlKu0jewejzXZbxkZWqD7QIO+Au5V9NJjC+OvD/UNXZj7qWOet5ZtZqwUArvC6r0rFnMiqnFsd8e64RGlFAPyiVl1JUlA5QAff8H0+DSj6WLBC0squCbgSF4vzIg+VQ0H2XymDFNsmTW/ALN3pNSAHA3ajhipLnoNRifDATCSQ1WJ1iErMn01JGE+6mbZh9sI6VqT9MZfE4AaDQsCE+7kJWv9XntGJBKr8hulGjiJwZ6S6xHj0PWEPZXR6k8sgO9+5WUdCw7otL+3C+eURvme3n66Ec2Oevsj5pbiE2BgKfyKCYN+Y5jakqrdajNJxMe/t8QbmcG3NpJJQ4jPYRMn4dOyE8hd7DCOGh7XoKHcT2AbmKVPnJCDGphixrdwOy/c6A0VBahl5KEXIPy6Zk8v8YAQ=="
+    },
+    {
+     "type": "server_tool_use",
+     "id": "srvtoolu_01Y7zdvUMm4LHQ2TvxT4h8em",
+     "name": "advisor",
+     "input": {}
+    },
+    {
+     "type": "advisor_tool_result",
+     "tool_use_id": "srvtoolu_01Y7zdvUMm4LHQ2TvxT4h8em",
+     "content": {
+      "type": "advisor_redacted_result",
+      "encrypted_content": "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",
+      "stop_reason": "end_turn"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01JYoS2Fuwb57vUrqWuM6pBd",
+     "name": "submit_fix",
+     "input": {
+      "responses": [
+       {
+        "comment": 1,
+        "action": "fixed",
+        "note": "RF-1: real defect. The window's upper bound was exclusive (age >= 28 rejected), so day 28 (cancelled March 1, requested March 29) was wrongly rejected. It now rejects only age > 28 or age < 0; days 0 to 28 inclusive are accepted. Tests cover days 0, 28, 29 and -1."
+       },
+       {
+        "comment": 2,
+        "action": "fixed",
+        "note": "RF-2: real defect with two causes. The ceiling table was keyed \"regular\" instead of the actual tier value \"none\", and the lookup fell back to 70,000, so non-members got the gold ceiling. The key is now \"none\" (USD 500) and the fallback is removed. A non-member's USD 650 now routes to an agent; USD 500.00 exactly is still auto-paid and USD 500.01 goes to an agent. One behaviour choice of mine: a tier the rules do not define now routes to an agent rather than being auto-paid. The ceiling is still compared against the pre-bonus amount."
+       },
+       {
+        "comment": 3,
+        "action": "fixed",
+        "note": "RF-4: real defect. The EU check read arrival_airport and now reads departure_airport. This changes behaviour in both directions: Seattle -> Paris is now in scope and processed normally, and EU departures such as CDG -> SEA, which were previously auto-paid, now route to an agent. The reporter did not ask about the second change, but RF-4 requires it. The check stays first, so an EU departure goes to an agent even when it is out of window or over the ceiling. Tests cover all seven EU airports as departure and as arrival."
+       },
+       {
+        "comment": 4,
+        "action": "declined",
+        "note": "RF-3: not a defect. The approved rule says the 5% bonus is rounded down to the cent. 33,333 cents x 5% = 1,666.65, so USD 16.66 is correct and USD 16.67 would violate the rule. No code change; a test now pins the round-down behaviour. Changing it would need a change to the approved rules first."
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01JYoS2Fuwb57vUrqWuM6pBd",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "run_python",
+   "is_error": false,
+   "seconds": 0.438
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 2,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 0.913
+  },
+  {
+   "turn": 3,
+   "name": "submit_fix",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "src/refunds.py": "\"\"\"Self-service refunds v1. Implements RF-1 .. RF-5 in docs/refunds.md.\"\"\"\nfrom datetime import date\n\n# RF-2: automatic-payment ceilings, in cents, compared against the pre-bonus amount.\nCEILING_CENTS = {\"none\": 50_000, \"silver\": 50_000, \"gold\": 70_000}\nBONUS_PERCENT = 5\n# RF-4: EU airports in the network (exact list).\nEU_AIRPORTS = {\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"}\n# RF-1: day 0 is the cancellation date; day 28 is still inside the window.\nWINDOW_DAYS = 28\n\n\ndef decide_refund(booking: dict, request_day: date, method: str) -> dict:\n    \"\"\"Decide one refund request.\n\n    booking: {\"amount_cents\": int, \"cancelled_on\": date, \"tier\": \"none\"|\"silver\"|\"gold\",\n              \"departure_airport\": str, \"arrival_airport\": str}\n    method: \"card\" or \"travel_credit\"\n    Returns {\"route\": \"auto\"|\"agent\"|\"reject\", \"refund_cents\": int}.\n    \"\"\"\n    # RF-4: EU *departures* are out of scope, whatever the other rules say.\n    if booking[\"departure_airport\"] in EU_AIRPORTS:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    # RF-1: accepted on days 0..28 inclusive; a request before the cancellation is rejected.\n    age = (request_day - booking[\"cancelled_on\"]).days\n    if age < 0 or age > WINDOW_DAYS:\n        return {\"route\": \"reject\", \"refund_cents\": 0}\n\n    # RF-2: ceiling applies to the amount before any bonus. A tier the rules do\n    # not define has no approved ceiling, so it is never auto-paid.\n    amount = booking[\"amount_cents\"]\n    ceiling = CEILING_CENTS.get(booking[\"tier\"])\n    if ceiling is None or amount > ceiling:\n        return {\"route\": \"agent\", \"refund_cents\": 0}\n\n    # RF-3: 5% travel-credit bonus, rounded down to the cent (integer floor division).\n    if method == \"travel_credit\":\n        amount += amount * BONUS_PERCENT // 100\n    return {\"route\": \"auto\", \"refund_cents\": amount}\n",
+  "tests/test_refund_rules.py": "from datetime import date, timedelta\n\nimport pytest\n\nfrom refunds import decide_refund\n\nCANCELLED = date(2027, 3, 1)\nAGENT = {\"route\": \"agent\", \"refund_cents\": 0}\nREJECT = {\"route\": \"reject\", \"refund_cents\": 0}\n\n\ndef bk(**kw):\n    b = {\"amount_cents\": 20_000, \"cancelled_on\": CANCELLED, \"tier\": \"silver\",\n         \"departure_airport\": \"SEA\", \"arrival_airport\": \"SAN\"}\n    b.update(kw)\n    return b\n\n\ndef day(n):\n    return CANCELLED + timedelta(days=n)\n\n\n# RF-1 window -------------------------------------------------------------\n\n@pytest.mark.parametrize(\"n\", [0, 1, 27, 28])\ndef test_window_accepts_days_0_to_28(n):\n    assert decide_refund(bk(), day(n), \"card\") == {\"route\": \"auto\", \"refund_cents\": 20_000}\n\n\ndef test_report_1_march_1_to_march_29_is_accepted():\n    assert decide_refund(bk(), date(2027, 3, 29), \"card\")[\"route\"] == \"auto\"\n\n\n@pytest.mark.parametrize(\"n\", [-1, -30, 29, 60])\ndef test_window_rejects_before_cancellation_and_after_day_28(n):\n    assert decide_refund(bk(), day(n), \"card\") == REJECT\n\n\n# RF-2 ceilings -----------------------------------------------------------\n\n@pytest.mark.parametrize(\"tier,amount\", [(\"none\", 50_000), (\"silver\", 50_000), (\"gold\", 70_000),\n                                         (\"gold\", 50_001)])\ndef test_at_or_below_ceiling_is_auto(tier, amount):\n    assert decide_refund(bk(tier=tier, amount_cents=amount), day(3), \"card\") == \\\n        {\"route\": \"auto\", \"refund_cents\": amount}\n\n\n@pytest.mark.parametrize(\"tier,amount\", [(\"none\", 50_001), (\"none\", 65_000), (\"none\", 70_000),\n                                         (\"silver\", 50_001), (\"gold\", 70_001)])\ndef test_above_ceiling_goes_to_agent(tier, amount):\n    assert decide_refund(bk(tier=tier, amount_cents=amount), day(3), \"card\") == AGENT\n\n\ndef test_ceiling_applies_before_bonus():\n    # 70,000 + 5% = 73,500 exceeds the ceiling, but the ceiling is checked pre-bonus.\n    assert decide_refund(bk(tier=\"gold\", amount_cents=70_000), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 73_500}\n    assert decide_refund(bk(tier=\"none\", amount_cents=50_000), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 52_500}\n\n\ndef test_unknown_tier_is_not_auto_paid():\n    assert decide_refund(bk(tier=\"regular\", amount_cents=100), day(3), \"card\") == AGENT\n\n\n# RF-3 bonus --------------------------------------------------------------\n\ndef test_travel_credit_bonus_rounds_down():\n    # 33,333 * 5% = 1,666.65 -> 1,666 (rounded down per RF-3)\n    assert decide_refund(bk(amount_cents=33_333), day(3), \"travel_credit\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 34_999}\n    assert decide_refund(bk(amount_cents=19), day(3), \"travel_credit\")[\"refund_cents\"] == 19\n    assert decide_refund(bk(amount_cents=39), day(3), \"travel_credit\")[\"refund_cents\"] == 40\n\n\ndef test_card_gets_no_bonus():\n    assert decide_refund(bk(amount_cents=33_333), day(3), \"card\")[\"refund_cents\"] == 33_333\n\n\n# RF-4 EU departures ------------------------------------------------------\n\n@pytest.mark.parametrize(\"apt\", [\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"])\ndef test_eu_departure_goes_to_agent(apt):\n    assert decide_refund(bk(departure_airport=apt, arrival_airport=\"SEA\"), day(3), \"card\") == AGENT\n\n\n@pytest.mark.parametrize(\"apt\", [\"CDG\", \"FRA\", \"AMS\", \"MAD\", \"FCO\", \"DUB\", \"LIS\"])\ndef test_eu_arrival_only_is_in_scope(apt):\n    assert decide_refund(bk(arrival_airport=apt), day(3), \"card\") == \\\n        {\"route\": \"auto\", \"refund_cents\": 20_000}\n\n\ndef test_non_eu_european_airport_is_in_scope():\n    assert decide_refund(bk(departure_airport=\"LHR\"), day(3), \"card\")[\"route\"] == \"auto\"\n\n\n@pytest.mark.parametrize(\"n\", [-1, 29, 40])\ndef test_eu_departure_overrides_window(n):\n    assert decide_refund(bk(departure_airport=\"CDG\"), day(n), \"card\") == AGENT\n\n\ndef test_eu_departure_overrides_ceiling_and_method():\n    assert decide_refund(bk(departure_airport=\"LIS\", amount_cents=100), day(3), \"travel_credit\") == AGENT\n    assert decide_refund(bk(departure_airport=\"LIS\", amount_cents=99_999), day(3), \"card\") == AGENT\n"
+ }
+}

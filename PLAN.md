@@ -451,3 +451,18 @@ All runs done and pushed by 2026-12-06 23:00 UTC. Whatever is complete then is p
 - `harness/agent.py`, `harness/records.py`: the phase flags.
 - `scripts/report.py`: breadth cells span rounds.
 - `scripts/annotate_phase.py`: new.
+
+### A3 — 2026-12-05, after all runs: analysis additions only (no run affected)
+
+- **Primary analysis:** the pre-registered analysis (section 10) is unchanged and is reported as primary in
+  RESULTS.md.
+- **Additions** (they sit next to it, never replace it):
+  1. A sensitivity score for the code-review tasks. A second finding that only overlaps another anchor line of an
+     already-matched two-line defect is treated as a duplicate (neutral), not a false alarm. Both scores are
+     reported.
+  2. An "advice delivered" rate (the advisor sub-inference ran) next to the pre-registered consult rate (an advisor
+     call was emitted).
+  3. `tier` was added to the 230 run rows written before that field existed. It is derived from the task id by
+     `scripts/annotate_phase.py`; no other field was touched.
+- **Reconciliation:** after the last round, the API's batch list (61 batches) was compared with `data/batches.jsonl`
+  and the plumbing check. No batch was unrecorded, and the 2,736 requests match the 2,736 executor ledger rows.

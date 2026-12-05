@@ -1,6 +1,7 @@
 """Add the amendment-A2 phase flag to ledger and run rows written before the flag existed (idempotent).
 pre_amendment = the request's batch was submitted (calls) / the run's first request was sent (runs) before
-A2_CUTOFF_UTC. No other field is touched. Run: python -m scripts.annotate_phase"""
+A2_CUTOFF_UTC. Run rows written before the `tier` field existed also get `tier`, derived from the task id
+(`*_breadth` -> breadth, else core). No other field is touched. Run: python -m scripts.annotate_phase"""
 import json
 import os
 import sys
@@ -22,6 +23,9 @@ def fix(name, when):
             t = when(r) or "9"
             r["pre_amendment"] = t < C.A2_CUTOFF_UTC
             r["phase"] = "pre_A2" if r["pre_amendment"] else "post_A2"
+            n += 1
+        if name == "runs.jsonl" and "tier" not in r:
+            r["tier"] = "breadth" if r["task_id"].endswith("_breadth") else "core"
             n += 1
     tmp = p + ".tmp"
     with open(tmp, "w") as f:

@@ -111,6 +111,47 @@ def main():
                       "total_cost": sum(r["cost_total_usd"] for r in mine), "consult_rate": cr, "jev_rate": jr}
         md.append(f"| {s} | {fmt(mean(per))} | {fmt(lt)} | ${overall[s]['total_cost']:.2f} | {fmt(cr)} | {fmt(jr)} |")
     out["overall"] = overall
+    # Sensitivity (NOT pre-registered; reported next to the pre-registered score, never replacing it):
+    # code-review tasks where a defect has two anchor lines (s6_core R3: lines 4 and 26). Many reviewers reported
+    # those two lines as two findings; the pre-registered F1 counts the second as a false alarm. The alternative
+    # treats a finding that only overlaps another anchor of an already-matched defect as a duplicate (neutral).
+    from tasks.micro.s6 import TASKS as S6, match, WINDOW
+    alt = {}
+    for t in S6:
+        per = defaultdict(list)
+        for r in use:
+            if r["task_id"] != t.id:
+                continue
+            fs = [f for f in (((r.get("final_output") or {}).get("submission") or {}).get("findings") or [])
+                  if isinstance(f, dict)]
+            owner = match(fs, t.DEFECTS, t.FILE)
+            matched = set(owner.values())
+            dup = 0
+            for i, f in enumerate(fs):
+                if i in matched:
+                    continue
+                try:
+                    a, b = sorted((int(f.get("line_start")), int(f.get("line_end"))))
+                except (TypeError, ValueError):
+                    continue
+                for j, (_, anchors) in enumerate(t.DEFECTS.values()):
+                    if j in owner and len(anchors) > 1 and any(a <= x + WINDOW and b >= x - WINDOW for x in anchors):
+                        dup += 1
+                        break
+            tp, fp = len(owner), len(fs) - len(owner) - dup
+            fn = len(t.DEFECTS) - tp
+            f1 = 2 * tp / (2 * tp + fp + fn) if (tp + fp + fn) else 0.0
+            per[r["setup"]].append({"round": r["round"], "pre_registered": r["score"], "alternative": f1})
+        alt[t.id] = {s: {"pre_registered_mean": mean([x["pre_registered"] for x in v]),
+                         "alternative_mean": mean([x["alternative"] for x in v]), "runs": v} for s, v in per.items()}
+    out["sensitivity_s6_duplicate_anchor"] = alt
+    md.append("\n### Sensitivity (not pre-registered): code review, duplicate reports of a two-line defect\n")
+    md.append("| set-up | " + " | ".join(f"{t} pre-registered | {t} alternative" for t in alt) + " |")
+    md.append("|---|" + "---|---|" * len(alt))
+    for s in ids:
+        md.append(f"| {s} | " + " | ".join(
+            f"{fmt(alt[t].get(s, {}).get('pre_registered_mean'))} | {fmt(alt[t].get(s, {}).get('alternative_mean'))}"
+            for t in alt) + " |")
     with open(os.path.join(ROOT, "data", "report.json"), "w") as f:
         json.dump(out, f, indent=1)
     with open(os.path.join(ROOT, "data", "report_tables.md"), "w") as f:

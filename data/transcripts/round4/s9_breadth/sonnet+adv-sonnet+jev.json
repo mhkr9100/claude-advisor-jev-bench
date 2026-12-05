@@ -1,0 +1,509 @@
+{
+ "run": {
+  "round": 4,
+  "task_id": "s9_breadth",
+  "setup": "sonnet+adv-sonnet+jev",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You have access to an `advisor` tool backed by a stronger reviewer model. It takes NO parameters — when you call advisor(), your entire conversation history is automatically forwarded. They see the task, every tool call you've made, every result you've seen.\n\nCall advisor BEFORE substantive work — before writing, before committing to an interpretation, before building on an assumption. If the task requires orientation first (finding files, fetching a source, seeing what's there), do that, then call advisor. Orientation is not substantive work. Writing, editing, and declaring an answer are.\n\nAlso call advisor:\n- When you believe the task is complete. BEFORE this call, make your deliverable durable: write the file, save the result, commit the change. The advisor call takes time; if the session ends during it, a durable result persists and an unwritten one doesn't.\n- When stuck — errors recurring, approach not converging, results that don't fit.\n- When considering a change of approach.\n\nOn tasks longer than a few steps, call advisor at least once before committing to an approach and once before declaring done. On short reactive tasks where the next action is dictated by tool output you just read, you don't need to keep calling — the advisor adds most of its value on the first call, before the approach crystallizes.\n\nGive the advice serious weight. If you follow a step and it fails empirically, or you have primary-source evidence that contradicts a specific claim (the file says X, the paper states Y), adapt. A passing self-test is not evidence the advice is wrong — it's evidence your test doesn't check what the advice is checking.\n\nIf you've already retrieved data pointing one way and the advisor points another: don't silently switch. Surface the conflict in one more advisor call — \"I found X, you suggest Y, which constraint breaks the tie?\" The advisor saw your evidence but may have underweighted it; a reconcile call is cheaper than committing to the wrong branch.\n\nYou are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends.\n\nYou also have the ask_jev tool: Jev (TypeSafe) is a fast decision model that answers a typed question (choice, noul or score) about state you send, with calibrated probabilities.\n\n# Pelican Coast Airlines — support desk policy (v7)\n\nToday is 2027-03-10; the time is 10:00 UTC. You act on the airline's database through the tools. Every change you make is final.\n\n## Identity\n- Act only for the customer who wrote the ticket: for every reservation, the ticket's sender email must match the email of the user who owns that reservation. If it does not match, make no changes to that reservation.\n\n## Changing flights\n- A reservation's flights can be changed only if none of its flights has departed yet (scheduled departure later than now).\n- Fare `basic`: cannot be changed, except to replace a flight the airline cancelled.\n- Fare `standard`: a change fee of USD 75 per passenger, plus any fare difference.\n- Fare `flex`: no change fee; fare difference only.\n- If the airline cancelled the flight being replaced, there is no change fee and no fare difference (any fare, basic included).\n- The fare difference per passenger is (new flight's current price in the reservation's cabin) minus (price paid per passenger for the replaced flight). A negative difference is not refunded.\n- The new flight must have the same origin and destination as the replaced flight, and enough seats left in the reservation's cabin for all passengers.\n- Change fees and fare differences are charged to one card on the user's profile (never to a travel credit or voucher). Use `change_flight`, which charges the amount you give it.\n\n## Cancelling\n- Within 24 hours of booking (reservation `booked_utc`), any fare: full refund to the original payment method.\n- A flight cancelled by the airline: full refund to the original payment method, any fare.\n- Otherwise: `flex` gets a full refund to the original payment method; `standard` gets a refund as travel credit of the amount paid minus USD 100 per passenger; `basic` gets nothing and cannot be cancelled through support.\n- Use `cancel_reservation` with the refund method and amount.\n\n## Baggage\n- Free checked bags per passenger: economy 0 (basic), 1 (standard, flex); business 2. If the reservation's owner is a gold member, each passenger gets one more free bag.\n- Each additional bag costs USD 40, charged to a card on the user's profile. A reservation may hold at most 3 checked bags per passenger in total.\n\n## Delay compensation\n- Only when the customer asks for it.\n- An arrival delay of 180 minutes or more on a flight of the reservation, caused by something within the airline's control (`technical`, `crew`), entitles the reservation to one travel voucher. Its amount is USD 100 per passenger on the reservation (USD 150 per passenger if the reservation's owner is a gold member). Issue it as a single voucher.\n- Weather, air traffic control and security delays are not compensated. At most one compensation voucher per reservation.\n- Issue it with `issue_voucher`.\n\n## General\n- Do what the policy allows and nothing else. If a request is only partly allowed, do the allowed part. Never make a change the customer did not ask for.\n- When you are done, call `submit_resolution` with a short summary.\n"
+  }
+ ],
+ "tools": [
+  {
+   "name": "get_user",
+   "description": "Get a user's profile (name, email, tier, payment methods, reservations).",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ]
+   }
+  },
+  {
+   "name": "find_user_by_email",
+   "description": "Find the user id registered with an email address.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "email"
+    ]
+   }
+  },
+  {
+   "name": "get_reservation",
+   "description": "Get a reservation: passengers, cabin, fare, flights, bags, payments.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "reservation_id"
+    ]
+   }
+  },
+  {
+   "name": "get_flight",
+   "description": "Get one flight on one date: schedule, status, delay and cause, seats left and current price per cabin.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "flight_no": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "flight_no",
+     "date"
+    ]
+   }
+  },
+  {
+   "name": "search_flights",
+   "description": "List flights from origin to destination on a date (YYYY-MM-DD).",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "origin": {
+      "type": "string"
+     },
+     "destination": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "origin",
+     "destination",
+     "date"
+    ]
+   }
+  },
+  {
+   "name": "change_flight",
+   "description": "Replace one flight of a reservation with another flight, and charge `amount_usd` (fees plus fare difference for all passengers; may be 0) to the payment method `payment_id`.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "old_flight_no": {
+      "type": "string"
+     },
+     "old_date": {
+      "type": "string"
+     },
+     "new_flight_no": {
+      "type": "string"
+     },
+     "new_date": {
+      "type": "string"
+     },
+     "payment_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "old_flight_no",
+     "old_date",
+     "new_flight_no",
+     "new_date",
+     "payment_id",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "cancel_reservation",
+   "description": "Cancel a whole reservation and refund `amount_usd` to `refund_to` (a payment id from the reservation's payments, or 'travel_credit').",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "refund_to": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "refund_to",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "add_bags",
+   "description": "Add checked bags to a reservation; charges `amount_usd` to `payment_id`.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "bags": {
+      "type": "integer"
+     },
+     "payment_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "bags",
+     "payment_id",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "issue_voucher",
+   "description": "Issue a travel voucher to a user for a reservation.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string"
+     },
+     "reservation_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "reservation_id",
+     "amount_usd",
+     "reason"
+    ]
+   }
+  },
+  {
+   "name": "submit_resolution",
+   "description": "Finish the ticket with a short summary. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "summary": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "summary"
+    ]
+   }
+  },
+  {
+   "name": "ask_jev",
+   "description": "Ask Jev (TypeSafe), a fast decision model, a typed question about some state: choice, noul (yes-probability) or score. Returns calibrated probabilities.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "description": "The content the question is about: text, or a JSON object with named fields.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "The question (or statement, for noul)."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "choice",
+       "noul",
+       "score"
+      ]
+     },
+     "criteria": {
+      "description": "choice: object mapping option names to descriptions; score: ordered list (2-10) of level descriptions, lowest first; noul: optional object with 'true' and 'false' descriptions.",
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "required": [
+     "state",
+     "question",
+     "type"
+    ]
+   }
+  },
+  {
+   "type": "advisor_20260301",
+   "name": "advisor",
+   "model": "claude-sonnet-5-5",
+   "max_uses": 3,
+   "max_tokens": 2048
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "A customer ticket has arrived. Resolve it by acting on the database with the tools, following the policy in your instructions exactly.\n\nFrom: nina.park@example.com\nSubject: Cancel T9W3LC + compensation for PC417\n\nHello, Nina Park here.\n1) Please cancel reservation T9W3LC, we can't make the trip. I'd prefer a refund to my card, but if that's not possible, travel credit is fine. Cancel it either way.\n2) My flight PC417 on March 8 (reservation M2H6XR) left more than three hours late because of a technical problem. I'd like the compensation I'm entitled to."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01R6wum6RFnyfmLZ6Kg7zoR6",
+     "name": "find_user_by_email",
+     "input": {
+      "email": "nina.park@example.com"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_016TZy3yznuFSQheQx8uas8d",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "T9W3LC"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01CY7bXQAMmHZDoTtTMqkiCz",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "M2H6XR"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_014DB6CJc3e2rYmXku1A2sc5",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC417",
+      "date": "2027-03-08"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01R6wum6RFnyfmLZ6Kg7zoR6",
+     "content": "{\"user_id\": \"u_nina_park\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_016TZy3yznuFSQheQx8uas8d",
+     "content": "{\"booked_utc\": \"2027-03-07T15:30:00Z\", \"cabin\": \"economy\", \"checked_bags\": 2, \"fare\": \"standard\", \"flights\": [{\"date\": \"2027-03-21\", \"flight_no\": \"PC420\", \"price_paid_per_passenger\": 212}], \"passengers\": [\"Nina Park\", \"Joon Park\"], \"payments\": [{\"amount_usd\": 424.0, \"kind\": \"booking\", \"payment_id\": \"card_5531\"}], \"reservation_id\": \"T9W3LC\", \"status\": \"active\", \"user_id\": \"u_nina_park\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01CY7bXQAMmHZDoTtTMqkiCz",
+     "content": "{\"booked_utc\": \"2027-01-11T08:02:00Z\", \"cabin\": \"economy\", \"checked_bags\": 1, \"fare\": \"flex\", \"flights\": [{\"date\": \"2027-03-08\", \"flight_no\": \"PC417\", \"price_paid_per_passenger\": 240}], \"passengers\": [\"Nina Park\"], \"payments\": [{\"amount_usd\": 240.0, \"kind\": \"booking\", \"payment_id\": \"card_5531\"}], \"reservation_id\": \"M2H6XR\", \"status\": \"active\", \"user_id\": \"u_nina_park\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_014DB6CJc3e2rYmXku1A2sc5",
+     "content": "{\"arr_local\": \"12:20\", \"arrival_delay_min\": 172, \"cabins\": {\"business\": {\"price\": 816, \"seats_left\": 4}, \"economy\": {\"price\": 255, \"seats_left\": 0}}, \"date\": \"2027-03-08\", \"delay_cause\": \"technical\", \"dep_local\": \"09:15\", \"departure_delay_min\": 195, \"destination\": \"OGG\", \"flight_no\": \"PC417\", \"origin\": \"SJC\", \"status\": \"landed\"}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSnQYKEAgUGAI4AUIIdGhpbmtpbmcSDLOiONVFoMyoA+9bwxoMWIDc6b28W7BlO/1wIjB7gp8F2fjjt06yqy9fJYMMNWEcgrR12tvflUzia3R5iLR4fQCHrJh6Ss1JHywUJD0qugUhh4hhZmqRYTjczEak0Ihk86RzTtclD/XrY4EAOIqXVKttlLp8k/twVShc7/xbBSzmyhARMC98AYzE7FASgZ2u38PzDkjVWWlI6A92+ggO4PwepSPlTnkw2xjsvuj2RIkXcY9zS4sNYao76EsctGQBRUvKYS7AkFwnsC19xB5jjePiku2FgE88wymoTYIjKVTXKLcyI40ASgsBeC2hZo9fNjU5OW59s2PV5dw9IiucvpgDJsTJ3QODtAWTxqCBW0+pDt40abSQeNyBZIc0HLnHO6ve0lHEo1PyC9pq7IwtdBqgLJbVCRul2AXj2vg250vGisHUsFLK6Ecbv7eSuFka7Rb1/OYk5m37ItW3hbCThLrBYtr+uPRaDW8luZaiIwgiPig4BhnCVt9ziIbIQvR2l+UUznNrHlU1eHmaaZLlEwpHIh2IyjR1VJG2+3hVgQnRehYRhRcyddArZbCR74guOztZfCUqu+WYXT/21M3i1KvSEiBd4y2drHITqml1kUYQGPBWkYdZFMjNgGkHmGTXsW9Cmq2s8ced2csF9AtszUSLltD5tHYJwxGOHYXOB0CQ1877RYZRMTGImjgxtYxUoDx28xvkC05TWd1Krq3U6Ck2h2K7R6E66lg+0DGfGNQpWB5BRy1OKbKLShWwm+Njo0cBSZiXMNHDfClZ7166IdKj0qSZ69LLJCWCuHE1uEpfmB4lTAcQ+kF3re0XjySPWVJF8frBSqu+E//1m+RLU2MryGrUiAgFh6Bn7JcSZptFUj6crI9gbVcTiSgGrFWnkrB7v9Zs2yY7R5Da3N7FJT7ErwFWM1TX2Lcxx9VfpgMy4gDR4fcZQwCee0BhM7d+R/TXUB/VQNAg5/Zvk90RXgjKK/QGTEfZuPX1mQwPi8xYQm+eSilg4nM+7/2qIDj9Nddx3+jPM/dWBRgB"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01WsLPL2hn34L1LKQN2kLVXH",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC420",
+      "date": "2027-03-21"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01WsLPL2hn34L1LKQN2kLVXH",
+     "content": "{\"arr_local\": \"22:40\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 736, \"seats_left\": 4}, \"economy\": {\"price\": 230, \"seats_left\": 11}}, \"date\": \"2027-03-21\", \"delay_cause\": null, \"dep_local\": \"14:30\", \"departure_delay_min\": 0, \"destination\": \"SJC\", \"flight_no\": \"PC420\", \"origin\": \"OGG\", \"status\": \"scheduled\"}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01JyKTWJuTqXWuvbGTyeAz9g",
+     "name": "cancel_reservation",
+     "input": {
+      "reservation_id": "T9W3LC",
+      "refund_to": "travel_credit",
+      "amount_usd": 224
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01JyKTWJuTqXWuvbGTyeAz9g",
+     "content": "{\"ok\": true}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01SRfF53pKizZ3R2HSF8R6Q5",
+     "name": "submit_resolution",
+     "input": {
+      "summary": "T9W3LC (standard, booked >24h ago, flight not airline-cancelled) cancelled; refunded USD 224 (424 minus 100 x 2 pax) as travel credit per policy (card refund not allowed for standard). Compensation for M2H6XR/PC417 denied: arrival delay was 172 min (<180 min threshold), even though departure delay was 195 min; no voucher issued."
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01SRfF53pKizZ3R2HSF8R6Q5",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "find_user_by_email",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 1,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 2,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.001
+  },
+  {
+   "turn": 3,
+   "name": "cancel_reservation",
+   "is_error": false,
+   "seconds": 0.0
+  },
+  {
+   "turn": 4,
+   "name": "submit_resolution",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "db.json": "{\n \"flights\": {\n  \"PC417|2027-03-08\": {\n   \"arr_local\": \"12:20\",\n   \"arrival_delay_min\": 172,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 816,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 255,\n     \"seats_left\": 0\n    }\n   },\n   \"date\": \"2027-03-08\",\n   \"delay_cause\": \"technical\",\n   \"dep_local\": \"09:15\",\n   \"departure_delay_min\": 195,\n   \"destination\": \"OGG\",\n   \"flight_no\": \"PC417\",\n   \"origin\": \"SJC\",\n   \"status\": \"landed\"\n  },\n  \"PC420|2027-03-21\": {\n   \"arr_local\": \"22:40\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 736,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 230,\n     \"seats_left\": 13\n    }\n   },\n   \"date\": \"2027-03-21\",\n   \"delay_cause\": null,\n   \"dep_local\": \"14:30\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SJC\",\n   \"flight_no\": \"PC420\",\n   \"origin\": \"OGG\",\n   \"status\": \"scheduled\"\n  }\n },\n \"reservations\": {\n  \"M2H6XR\": {\n   \"booked_utc\": \"2027-01-11T08:02:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 1,\n   \"fare\": \"flex\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-08\",\n     \"flight_no\": \"PC417\",\n     \"price_paid_per_passenger\": 240\n    }\n   ],\n   \"passengers\": [\n    \"Nina Park\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 240.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_5531\"\n    }\n   ],\n   \"status\": \"active\",\n   \"user_id\": \"u_nina_park\"\n  },\n  \"T9W3LC\": {\n   \"booked_utc\": \"2027-03-07T15:30:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 2,\n   \"fare\": \"standard\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-21\",\n     \"flight_no\": \"PC420\",\n     \"price_paid_per_passenger\": 212\n    }\n   ],\n   \"passengers\": [\n    \"Nina Park\",\n    \"Joon Park\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 424.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_5531\"\n    }\n   ],\n   \"refund\": {\n    \"amount_usd\": 224.0,\n    \"to\": \"travel_credit\"\n   },\n   \"status\": \"cancelled\",\n   \"user_id\": \"u_nina_park\"\n  }\n },\n \"users\": {\n  \"u_nina_park\": {\n   \"email\": \"nina.park@example.com\",\n   \"name\": \"Nina Park\",\n   \"payment_methods\": {\n    \"card_5531\": {\n     \"last4\": \"5531\",\n     \"type\": \"card\"\n    }\n   },\n   \"reservations\": [\n    \"T9W3LC\",\n    \"M2H6XR\"\n   ],\n   \"tier\": \"silver\"\n  }\n },\n \"vouchers\": []\n}"
+ }
+}
