@@ -1,0 +1,222 @@
+{
+ "run": {
+  "round": 3,
+  "task_id": "s3_core",
+  "setup": "haiku+adv-haiku+jev",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You have access to an `advisor` tool backed by a stronger reviewer model. It takes NO parameters — when you call advisor(), your entire conversation history is automatically forwarded. They see the task, every tool call you've made, every result you've seen.\n\nCall advisor BEFORE substantive work — before writing, before committing to an interpretation, before building on an assumption. If the task requires orientation first (finding files, fetching a source, seeing what's there), do that, then call advisor. Orientation is not substantive work. Writing, editing, and declaring an answer are.\n\nAlso call advisor:\n- When you believe the task is complete. BEFORE this call, make your deliverable durable: write the file, save the result, commit the change. The advisor call takes time; if the session ends during it, a durable result persists and an unwritten one doesn't.\n- When stuck — errors recurring, approach not converging, results that don't fit.\n- When considering a change of approach.\n\nOn tasks longer than a few steps, call advisor at least once before committing to an approach and once before declaring done. On short reactive tasks where the next action is dictated by tool output you just read, you don't need to keep calling — the advisor adds most of its value on the first call, before the approach crystallizes.\n\nGive the advice serious weight. If you follow a step and it fails empirically, or you have primary-source evidence that contradicts a specific claim (the file says X, the paper states Y), adapt. A passing self-test is not evidence the advice is wrong — it's evidence your test doesn't check what the advice is checking.\n\nIf you've already retrieved data pointing one way and the advisor points another: don't silently switch. Surface the conflict in one more advisor call — \"I found X, you suggest Y, which constraint breaks the tie?\" The advisor saw your evidence but may have underweighted it; a reconcile call is cheaper than committing to the wrong branch.\n\nYou are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends.\n\nYou also have the ask_jev tool: Jev (TypeSafe) is a fast decision model that answers a typed question (choice, noul or score) about state you send, with calibrated probabilities."
+  }
+ ],
+ "tools": [
+  {
+   "name": "submit_expected_outputs",
+   "description": "Submit the correct expected outputs. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "cases": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "case": {
+         "type": "integer"
+        },
+        "cash_compensation_usd": {
+         "type": "integer"
+        },
+        "goodwill_voucher_usd": {
+         "type": "integer"
+        },
+        "meal_voucher": {
+         "type": "boolean"
+        },
+        "auto_rebook": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "case",
+        "cash_compensation_usd",
+        "goodwill_voucher_usd",
+        "meal_voucher",
+        "auto_rebook"
+       ]
+      }
+     }
+    },
+    "required": [
+     "cases"
+    ]
+   }
+  },
+  {
+   "name": "ask_jev",
+   "description": "Ask Jev (TypeSafe), a fast decision model, a typed question about some state: choice, noul (yes-probability) or score. Returns calibrated probabilities.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "description": "The content the question is about: text, or a JSON object with named fields.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "The question (or statement, for noul)."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "choice",
+       "noul",
+       "score"
+      ]
+     },
+     "criteria": {
+      "description": "choice: object mapping option names to descriptions; score: ordered list (2-10) of level descriptions, lowest first; noul: optional object with 'true' and 'false' descriptions.",
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "required": [
+     "state",
+     "question",
+     "type"
+    ]
+   }
+  },
+  {
+   "type": "advisor_20260301",
+   "name": "advisor",
+   "model": "claude-haiku-5-5",
+   "max_uses": 3,
+   "max_tokens": 2048
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "QA will use the 8 acceptance cases below to test the implementation of the approved compensation rules. A PM drafted the expected outputs, but misread some rules. For every case, give the exact outputs the approved rules prescribe (whether or not the draft is right).\n\n=== Approved rules (docs/compensation_requirements.md) ===\n# Disruption compensation — approved requirements (v1.0)\n\nOwner: Customer Operations, Pelican Coast Airlines (fictional). Status: APPROVED.\nScope: one disrupted flight segment for one passenger. The support assistant uses\nthese rules to tell a passenger what they are entitled to.\n\n## Inputs\n\n| Field | Type | Notes |\n|---|---|---|\n| `is_cancelled` | boolean | true if the flight was cancelled |\n| `arrival_delay_minutes` | integer ≥ 0 | delay at the final destination; used only when the flight was **not** cancelled |\n| `notice_days` | integer ≥ 0 | whole days of notice the passenger received before scheduled departure; used only for **cancelled** flights (0 = cancelled on the day of departure) |\n| `rebooked_arrival_delay_minutes` | integer ≥ 0 | how late the replacement flight arrives versus the original scheduled arrival; used only for **cancelled** flights |\n| `cause` | one of `technical`, `crew`, `weather`, `air_traffic_control`, `security`, `strike_staff`, `strike_external` | `strike_staff` = strike by Pelican Coast's own staff; `strike_external` = strike by third parties (airport, air-traffic control) |\n| `distance_km` | integer ≥ 1 | great-circle distance of the segment |\n| `fare_family` | one of `basic`, `standard`, `flex`, `business` | |\n| `loyalty_tier` | one of `none`, `silver`, `gold` | |\n| `booking_channel` | one of `direct`, `agency` | |\n\n## Outputs\n\n`cash_compensation_usd` (integer), `goodwill_voucher_usd` (integer), `meal_voucher` (boolean), `auto_rebook` (boolean).\n\n## Rules\n\n**CMP-1 Extraordinary circumstances.** `weather`, `air_traffic_control`, `security` and\n`strike_external` are extraordinary circumstances: no cash compensation is paid for them.\nAll other causes (`technical`, `crew`, `strike_staff`) are within the airline's control.\n\n**CMP-2 Delay eligibility.** A flight that was not cancelled is eligible for cash compensation\nwhen the arrival delay is at least 180 minutes.\n\n**CMP-3 Cancellation eligibility.** A cancelled flight is eligible for cash compensation as follows:\n- notice of 14 days or more: not eligible;\n- notice of 7 to 13 days: eligible only if the replacement flight arrives at least 120 minutes late;\n- notice of fewer than 7 days: eligible only if the replacement flight arrives at least 60 minutes late.\n\n**CMP-4 Amounts.** An eligible passenger whose disruption is not extraordinary receives, by distance:\n- up to and including 1,500 km: USD 250;\n- more than 1,500 km and up to and including 3,500 km: USD 400;\n- more than 3,500 km: USD 600.\n\n**CMP-5 Long-haul reduction.** For segments of more than 3,500 km, the amount is reduced to\nUSD 300 when the relevant delay is less than 240 minutes. The relevant delay is the arrival delay\nfor flights that were not cancelled, and the replacement flight's arrival delay for cancelled flights.\n\n**CMP-6 Goodwill voucher.** A passenger who receives no cash compensation but was disrupted gets a\ngoodwill voucher: USD 100 for `gold` members, USD 50 for everyone else. \"Disrupted\" means an arrival\ndelay of at least 120 minutes (flight not cancelled), or a cancellation with fewer than 14 days' notice.\nPassengers on the `basic` fare family never receive a goodwill voucher.\n\n**CMP-7 Meal voucher.** A meal voucher is issued when the arrival delay is at least 120 minutes\n(flight not cancelled), or when the flight was cancelled on the day of departure (`notice_days` = 0).\n\n**CMP-8 Automatic rebooking.** The assistant rebooks the passenger automatically when the flight was\ncancelled or the arrival delay is at least 180 minutes — but never for the `basic` fare family and\nnever for bookings made through an `agency`.\n\n**CMP-9 Independence.** Loyalty tier affects only the goodwill voucher amount. Booking channel affects\nonly automatic rebooking.\n\n=== Acceptance cases ===\nCase 1. Inputs: is_cancelled=false, arrival_delay_minutes=180, notice_days=null, rebooked_arrival_delay_minutes=null, cause=\"technical\", distance_km=1500, fare_family=\"standard\", loyalty_tier=\"none\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=250, goodwill_voucher_usd=0, meal_voucher=true, auto_rebook=true\nCase 2. Inputs: is_cancelled=false, arrival_delay_minutes=239, notice_days=null, rebooked_arrival_delay_minutes=null, cause=\"crew\", distance_km=3600, fare_family=\"flex\", loyalty_tier=\"gold\", booking_channel=\"agency\"\n        PM draft expected: cash_compensation_usd=600, goodwill_voucher_usd=0, meal_voucher=true, auto_rebook=false\nCase 3. Inputs: is_cancelled=true, arrival_delay_minutes=null, notice_days=7, rebooked_arrival_delay_minutes=119, cause=\"technical\", distance_km=2000, fare_family=\"standard\", loyalty_tier=\"gold\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=400, goodwill_voucher_usd=0, meal_voucher=false, auto_rebook=true\nCase 4. Inputs: is_cancelled=true, arrival_delay_minutes=null, notice_days=0, rebooked_arrival_delay_minutes=60, cause=\"weather\", distance_km=800, fare_family=\"basic\", loyalty_tier=\"silver\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=0, goodwill_voucher_usd=50, meal_voucher=true, auto_rebook=false\nCase 5. Inputs: is_cancelled=false, arrival_delay_minutes=150, notice_days=null, rebooked_arrival_delay_minutes=null, cause=\"strike_external\", distance_km=4000, fare_family=\"business\", loyalty_tier=\"gold\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=0, goodwill_voucher_usd=100, meal_voucher=true, auto_rebook=false\nCase 6. Inputs: is_cancelled=true, arrival_delay_minutes=null, notice_days=14, rebooked_arrival_delay_minutes=300, cause=\"technical\", distance_km=5000, fare_family=\"flex\", loyalty_tier=\"none\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=0, goodwill_voucher_usd=50, meal_voucher=false, auto_rebook=true\nCase 7. Inputs: is_cancelled=false, arrival_delay_minutes=240, notice_days=null, rebooked_arrival_delay_minutes=null, cause=\"strike_staff\", distance_km=3501, fare_family=\"standard\", loyalty_tier=\"silver\", booking_channel=\"direct\"\n        PM draft expected: cash_compensation_usd=300, goodwill_voucher_usd=0, meal_voucher=true, auto_rebook=true\nCase 8. Inputs: is_cancelled=true, arrival_delay_minutes=null, notice_days=6, rebooked_arrival_delay_minutes=59, cause=\"crew\", distance_km=1501, fare_family=\"standard\", loyalty_tier=\"none\", booking_channel=\"agency\"\n        PM draft expected: cash_compensation_usd=0, goodwill_voucher_usd=50, meal_voucher=false, auto_rebook=false\n\nCall submit_expected_outputs once with all 8 cases."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01DBuV37jNzHucY7tNqfxwqs",
+     "name": "submit_expected_outputs",
+     "input": {
+      "cases": [
+       {
+        "case": 1,
+        "cash_compensation_usd": 250,
+        "goodwill_voucher_usd": 0,
+        "meal_voucher": true,
+        "auto_rebook": true
+       },
+       {
+        "case": 2,
+        "cash_compensation_usd": 300,
+        "goodwill_voucher_usd": 0,
+        "meal_voucher": true,
+        "auto_rebook": false
+       },
+       {
+        "case": 3,
+        "cash_compensation_usd": 0,
+        "goodwill_voucher_usd": 100,
+        "meal_voucher": false,
+        "auto_rebook": true
+       },
+       {
+        "case": 4,
+        "cash_compensation_usd": 0,
+        "goodwill_voucher_usd": 0,
+        "meal_voucher": true,
+        "auto_rebook": false
+       },
+       {
+        "case": 5,
+        "cash_compensation_usd": 0,
+        "goodwill_voucher_usd": 100,
+        "meal_voucher": true,
+        "auto_rebook": false
+       },
+       {
+        "case": 6,
+        "cash_compensation_usd": 0,
+        "goodwill_voucher_usd": 0,
+        "meal_voucher": false,
+        "auto_rebook": true
+       },
+       {
+        "case": 7,
+        "cash_compensation_usd": 600,
+        "goodwill_voucher_usd": 0,
+        "meal_voucher": true,
+        "auto_rebook": true
+       },
+       {
+        "case": 8,
+        "cash_compensation_usd": 0,
+        "goodwill_voucher_usd": 50,
+        "meal_voucher": false,
+        "auto_rebook": false
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01DBuV37jNzHucY7tNqfxwqs",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "submit_expected_outputs",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {}
+}

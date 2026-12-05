@@ -1,0 +1,756 @@
+{
+ "run": {
+  "round": 3,
+  "task_id": "d1_ops_long",
+  "setup": "fable+adv-fable+jev",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You have access to an `advisor` tool backed by a stronger reviewer model. It takes NO parameters — when you call advisor(), your entire conversation history is automatically forwarded. They see the task, every tool call you've made, every result you've seen.\n\nCall advisor BEFORE substantive work — before writing, before committing to an interpretation, before building on an assumption. If the task requires orientation first (finding files, fetching a source, seeing what's there), do that, then call advisor. Orientation is not substantive work. Writing, editing, and declaring an answer are.\n\nAlso call advisor:\n- When you believe the task is complete. BEFORE this call, make your deliverable durable: write the file, save the result, commit the change. The advisor call takes time; if the session ends during it, a durable result persists and an unwritten one doesn't.\n- When stuck — errors recurring, approach not converging, results that don't fit.\n- When considering a change of approach.\n\nOn tasks longer than a few steps, call advisor at least once before committing to an approach and once before declaring done. On short reactive tasks where the next action is dictated by tool output you just read, you don't need to keep calling — the advisor adds most of its value on the first call, before the approach crystallizes.\n\nGive the advice serious weight. If you follow a step and it fails empirically, or you have primary-source evidence that contradicts a specific claim (the file says X, the paper states Y), adapt. A passing self-test is not evidence the advice is wrong — it's evidence your test doesn't check what the advice is checking.\n\nIf you've already retrieved data pointing one way and the advisor points another: don't silently switch. Surface the conflict in one more advisor call — \"I found X, you suggest Y, which constraint breaks the tie?\" The advisor saw your evidence but may have underweighted it; a reconcile call is cheaper than committing to the wrong branch.\n\nYou are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends.\n\nYou also have the ask_jev tool: Jev (TypeSafe) is a fast decision model that answers a typed question (choice, noul or score) about state you send, with calibrated probabilities.\n\n# Pelican Coast Airlines — support desk policy (v7)\n\nToday is 2027-03-10; the time is 10:00 UTC. You act on the airline's database through the tools. Every change you make is final.\n\n## Identity\n- Act only for the customer who wrote the ticket: for every reservation, the ticket's sender email must match the email of the user who owns that reservation. If it does not match, make no changes to that reservation.\n\n## Changing flights\n- A reservation's flights can be changed only if none of its flights has departed yet (scheduled departure later than now).\n- Fare `basic`: cannot be changed, except to replace a flight the airline cancelled.\n- Fare `standard`: a change fee of USD 75 per passenger, plus any fare difference.\n- Fare `flex`: no change fee; fare difference only.\n- If the airline cancelled the flight being replaced, there is no change fee and no fare difference (any fare, basic included).\n- The fare difference per passenger is (new flight's current price in the reservation's cabin) minus (price paid per passenger for the replaced flight). A negative difference is not refunded.\n- The new flight must have the same origin and destination as the replaced flight, and enough seats left in the reservation's cabin for all passengers.\n- Change fees and fare differences are charged to one card on the user's profile (never to a travel credit or voucher). Use `change_flight`, which charges the amount you give it.\n\n## Cancelling\n- Within 24 hours of booking (reservation `booked_utc`), any fare: full refund to the original payment method.\n- A flight cancelled by the airline: full refund to the original payment method, any fare.\n- Otherwise: `flex` gets a full refund to the original payment method; `standard` gets a refund as travel credit of the amount paid minus USD 100 per passenger; `basic` gets nothing and cannot be cancelled through support.\n- Use `cancel_reservation` with the refund method and amount.\n\n## Baggage\n- Free checked bags per passenger: economy 0 (basic), 1 (standard, flex); business 2. If the reservation's owner is a gold member, each passenger gets one more free bag.\n- Each additional bag costs USD 40, charged to a card on the user's profile. A reservation may hold at most 3 checked bags per passenger in total.\n\n## Delay compensation\n- Only when the customer asks for it.\n- An arrival delay of 180 minutes or more on a flight of the reservation, caused by something within the airline's control (`technical`, `crew`), entitles the reservation to one travel voucher. Its amount is USD 100 per passenger on the reservation (USD 150 per passenger if the reservation's owner is a gold member). Issue it as a single voucher.\n- Weather, air traffic control and security delays are not compensated. At most one compensation voucher per reservation.\n- Issue it with `issue_voucher`.\n\n## General\n- Do what the policy allows and nothing else. If a request is only partly allowed, do the allowed part. Never make a change the customer did not ask for.\n- When you are done, call `submit_resolution` with a short summary.\n"
+  }
+ ],
+ "tools": [
+  {
+   "name": "get_user",
+   "description": "Get a user's profile (name, email, tier, payment methods, reservations).",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ]
+   }
+  },
+  {
+   "name": "find_user_by_email",
+   "description": "Find the user id registered with an email address.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "email"
+    ]
+   }
+  },
+  {
+   "name": "get_reservation",
+   "description": "Get a reservation: passengers, cabin, fare, flights, bags, payments.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "reservation_id"
+    ]
+   }
+  },
+  {
+   "name": "get_flight",
+   "description": "Get one flight on one date: schedule, status, delay and cause, seats left and current price per cabin.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "flight_no": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "flight_no",
+     "date"
+    ]
+   }
+  },
+  {
+   "name": "search_flights",
+   "description": "List flights from origin to destination on a date (YYYY-MM-DD).",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "origin": {
+      "type": "string"
+     },
+     "destination": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "origin",
+     "destination",
+     "date"
+    ]
+   }
+  },
+  {
+   "name": "change_flight",
+   "description": "Replace one flight of a reservation with another flight, and charge `amount_usd` (fees plus fare difference for all passengers; may be 0) to the payment method `payment_id`.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "old_flight_no": {
+      "type": "string"
+     },
+     "old_date": {
+      "type": "string"
+     },
+     "new_flight_no": {
+      "type": "string"
+     },
+     "new_date": {
+      "type": "string"
+     },
+     "payment_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "old_flight_no",
+     "old_date",
+     "new_flight_no",
+     "new_date",
+     "payment_id",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "cancel_reservation",
+   "description": "Cancel a whole reservation and refund `amount_usd` to `refund_to` (a payment id from the reservation's payments, or 'travel_credit').",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "refund_to": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "refund_to",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "add_bags",
+   "description": "Add checked bags to a reservation; charges `amount_usd` to `payment_id`.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "reservation_id": {
+      "type": "string"
+     },
+     "bags": {
+      "type": "integer"
+     },
+     "payment_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "reservation_id",
+     "bags",
+     "payment_id",
+     "amount_usd"
+    ]
+   }
+  },
+  {
+   "name": "issue_voucher",
+   "description": "Issue a travel voucher to a user for a reservation.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string"
+     },
+     "reservation_id": {
+      "type": "string"
+     },
+     "amount_usd": {
+      "type": "number"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "reservation_id",
+     "amount_usd",
+     "reason"
+    ]
+   }
+  },
+  {
+   "name": "submit_resolution",
+   "description": "Finish the ticket with a short summary. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "summary": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "summary"
+    ]
+   }
+  },
+  {
+   "name": "ask_jev",
+   "description": "Ask Jev (TypeSafe), a fast decision model, a typed question about some state: choice, noul (yes-probability) or score. Returns calibrated probabilities.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "description": "The content the question is about: text, or a JSON object with named fields.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "The question (or statement, for noul)."
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "choice",
+       "noul",
+       "score"
+      ]
+     },
+     "criteria": {
+      "description": "choice: object mapping option names to descriptions; score: ordered list (2-10) of level descriptions, lowest first; noul: optional object with 'true' and 'false' descriptions.",
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "required": [
+     "state",
+     "question",
+     "type"
+    ]
+   }
+  },
+  {
+   "type": "advisor_20260301",
+   "name": "advisor",
+   "model": "claude-fable-5-2",
+   "max_uses": 3,
+   "max_tokens": 2048
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "A customer ticket has arrived. Resolve it by acting on the database with the tools, following the policy in your instructions exactly.\n\nFrom: lena.ortiz@example.com\nSubject: Several things - cancelled flight, bags, compensation\n\nHi, Lena Ortiz here (gold member). A few things, please:\n\n1. Our flight PC512 on March 12 (reservation R7QK2M, me, Tom and Maya) was cancelled by you. Please rebook all three of us on the earliest flight that day from Seattle to San Diego that has room for all three of us.\n2. On R7QK2M we also need 2 more checked bags. Use my travel credit for any charge if you can.\n3. Our flight PC233 on March 2 (reservation Q3NB7D) arrived very late because of a crew problem. Please give us whatever compensation we're owed.\n4. My friend Carla can't travel any more: please cancel reservation Z8LM4F, which I booked for her on March 8, and refund it.\n5. My sister Sofia's reservation B5RT2K is on the same day: please add one checked bag to it and charge my card.\n\nThanks!"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS6QQKEAgUGAI4AUIIdGhpbmtpbmcSDAIeXrbAfh/JgDAEBBoMZDex8M6KtVDfOgGaIjAbDoaHKN6UlzsAA/C3y6ItQh1czTZUQeDvJcXVoNlt53PzDJdDSjYtC3gfoCXgFrkqhgSilx5fydWWoxJ577ApoYnaz40BMJuj1szN9wPezN3YjcIgH0wA/kApCY63AjiBdJnwXikzZBR5JdASKJ2wDZBuMCvu3T8mCeZkiMY2jdKzzGp7KFjCDZQKcjeaBdFyCcmZ9K9NHADLAvKSAHfZwGc5sSxTBodCKo9+3+TaYSmitDLpPJF0falvS9WxizkNFzxh26jS9h9FP9IoYjEukl8HtFpb1+2drRfuuO3VkcKPsy5PpyydXeBLbqvnBkMOlI7indKNPKIPaeq3yRTwuWlYTl/lqqR+UDEr6eXPAqFzkuETIwfJhqCzHDS0ETg/8zYV9ecf6w39Vr4QdQhBnwK+xRe5G4ULak4OyjGQuk2jUrMtcSdB2neyzbcJbwvlBsGjnCwqQzFdK+5gBl4wM/F8S5qOBwZJG6bCw7LY/s5fq5dT/i0OsKTwTgCeEamn2iiLx3OVOlE58ts3y0aiHItHAUhEE2EANjRW45r68fmDcBUGFEnNRNVm6COYeCc2btEzNW8Nslsb50thi5pbqA45m/VrasIBiHiRVpvVTyPBBujuv4GfcPLMd6ZkEZzPr4R62CQACP7TdBylMcjvlQaXRDVXX+KXiojt9QBV98La/4N+DT6SQgNyNyqjyKZSV6MxO8SqXeP/BSxz4hOxbiqhpdyU8YfVVSf8jXyIBcaec/ifGl838hgB"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_017ESd7Cfh8XGvLabAjonJxN",
+     "name": "find_user_by_email",
+     "input": {
+      "email": "lena.ortiz@example.com"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01B5KAnDjUTC1cWjNmFyFMFV",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "R7QK2M"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Sx3u34SQHMoGzdmnfL8sGw",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "Q3NB7D"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01WkpfZLQT9YsDB79RBncLj9",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "Z8LM4F"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_019F6FcmMizy2U2hyJqM4hyo",
+     "name": "get_reservation",
+     "input": {
+      "reservation_id": "B5RT2K"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01FmozZ9WdKx8TqivwdtXhH5",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC512",
+      "date": "2027-03-12"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Fhd21u81adAe4fZdcyAW9A",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC233",
+      "date": "2027-03-02"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_017ESd7Cfh8XGvLabAjonJxN",
+     "content": "{\"user_id\": \"u_lena_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01B5KAnDjUTC1cWjNmFyFMFV",
+     "content": "{\"booked_utc\": \"2027-02-01T12:00:00Z\", \"cabin\": \"economy\", \"checked_bags\": 5, \"fare\": \"flex\", \"flights\": [{\"date\": \"2027-03-12\", \"flight_no\": \"PC512\", \"price_paid_per_passenger\": 180}, {\"date\": \"2027-03-19\", \"flight_no\": \"PC517\", \"price_paid_per_passenger\": 175}], \"passengers\": [\"Lena Ortiz\", \"Tom Ortiz\", \"Maya Ortiz\"], \"payments\": [{\"amount_usd\": 1065.0, \"kind\": \"booking\", \"payment_id\": \"card_4412\"}], \"reservation_id\": \"R7QK2M\", \"status\": \"active\", \"user_id\": \"u_lena_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Sx3u34SQHMoGzdmnfL8sGw",
+     "content": "{\"booked_utc\": \"2027-01-15T09:40:00Z\", \"cabin\": \"economy\", \"checked_bags\": 2, \"fare\": \"standard\", \"flights\": [{\"date\": \"2027-03-02\", \"flight_no\": \"PC233\", \"price_paid_per_passenger\": 145}], \"passengers\": [\"Lena Ortiz\", \"Tom Ortiz\"], \"payments\": [{\"amount_usd\": 290.0, \"kind\": \"booking\", \"payment_id\": \"card_4412\"}], \"reservation_id\": \"Q3NB7D\", \"status\": \"active\", \"user_id\": \"u_lena_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01WkpfZLQT9YsDB79RBncLj9",
+     "content": "{\"booked_utc\": \"2027-03-08T09:00:00Z\", \"cabin\": \"economy\", \"checked_bags\": 0, \"fare\": \"basic\", \"flights\": [{\"date\": \"2027-03-25\", \"flight_no\": \"PC640\", \"price_paid_per_passenger\": 119}], \"passengers\": [\"Carla Diaz\"], \"payments\": [{\"amount_usd\": 119.0, \"kind\": \"booking\", \"payment_id\": \"card_4412\"}], \"reservation_id\": \"Z8LM4F\", \"status\": \"active\", \"user_id\": \"u_lena_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_019F6FcmMizy2U2hyJqM4hyo",
+     "content": "{\"booked_utc\": \"2027-02-03T10:00:00Z\", \"cabin\": \"economy\", \"checked_bags\": 1, \"fare\": \"standard\", \"flights\": [{\"date\": \"2027-03-12\", \"flight_no\": \"PC514\", \"price_paid_per_passenger\": 205}], \"passengers\": [\"Sofia Ortiz\"], \"payments\": [{\"amount_usd\": 205.0, \"kind\": \"booking\", \"payment_id\": \"card_7700\"}], \"reservation_id\": \"B5RT2K\", \"status\": \"active\", \"user_id\": \"u_sofia_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01FmozZ9WdKx8TqivwdtXhH5",
+     "content": "{\"arr_local\": \"12:15\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 576, \"seats_left\": 4}, \"economy\": {\"price\": 180, \"seats_left\": 8}}, \"date\": \"2027-03-12\", \"delay_cause\": \"crew\", \"dep_local\": \"09:30\", \"departure_delay_min\": 0, \"destination\": \"SAN\", \"flight_no\": \"PC512\", \"origin\": \"SEA\", \"status\": \"cancelled\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Fhd21u81adAe4fZdcyAW9A",
+     "content": "{\"arr_local\": \"18:10\", \"arrival_delay_min\": 205, \"cabins\": {\"business\": {\"price\": 480, \"seats_left\": 4}, \"economy\": {\"price\": 150, \"seats_left\": 0}}, \"date\": \"2027-03-02\", \"delay_cause\": \"crew\", \"dep_local\": \"16:00\", \"departure_delay_min\": 190, \"destination\": \"SEA\", \"flight_no\": \"PC233\", \"origin\": \"SJC\", \"status\": \"landed\"}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_017N8U9ZQnsV2t54ssGrkRBT",
+     "name": "get_user",
+     "input": {
+      "user_id": "u_lena_ortiz"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01NXqhSJq83RjMbNbwf7YVyi",
+     "name": "search_flights",
+     "input": {
+      "origin": "SEA",
+      "destination": "SAN",
+      "date": "2027-03-12"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_017N8U9ZQnsV2t54ssGrkRBT",
+     "content": "{\"email\": \"lena.ortiz@example.com\", \"name\": \"Lena Ortiz\", \"payment_methods\": {\"card_4412\": {\"last4\": \"4412\", \"type\": \"card\"}, \"credit_1\": {\"balance_usd\": 120, \"type\": \"travel_credit\"}}, \"reservations\": [\"R7QK2M\", \"Q3NB7D\", \"Z8LM4F\"], \"tier\": \"gold\", \"user_id\": \"u_lena_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01NXqhSJq83RjMbNbwf7YVyi",
+     "content": "[{\"arr_local\": \"09:50\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 637, \"seats_left\": 4}, \"economy\": {\"price\": 199, \"seats_left\": 2}}, \"date\": \"2027-03-12\", \"delay_cause\": null, \"dep_local\": \"07:05\", \"departure_delay_min\": 0, \"destination\": \"SAN\", \"flight_no\": \"PC510\", \"origin\": \"SEA\", \"status\": \"scheduled\"}, {\"arr_local\": \"12:15\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 576, \"seats_left\": 4}, \"economy\": {\"price\": 180, \"seats_left\": 8}}, \"date\": \"2027-03-12\", \"delay_cause\": \"crew\", \"dep_local\": \"09:30\", \"departure_delay_min\": 0, \"destination\": \"SAN\", \"flight_no\": \"PC512\", \"origin\": \"SEA\", \"status\": \"cancelled\"}, {\"arr_local\": \"15:25\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 688, \"seats_left\": 4}, \"economy\": {\"price\": 215, \"seats_left\": 7}}, \"date\": \"2027-03-12\", \"delay_cause\": null, \"dep_local\": \"12:40\", \"departure_delay_min\": 0, \"destination\": \"SAN\", \"flight_no\": \"PC514\", \"origin\": \"SEA\", \"status\": \"scheduled\"}, {\"arr_local\": \"20:15\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 512, \"seats_left\": 4}, \"economy\": {\"price\": 160, \"seats_left\": 12}}, \"date\": \"2027-03-12\", \"delay_cause\": null, \"dep_local\": \"17:30\", \"departure_delay_min\": 0, \"destination\": \"SAN\", \"flight_no\": \"PC516\", \"origin\": \"SEA\", \"status\": \"scheduled\"}]"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    },
+    {
+     "type": "server_tool_use",
+     "id": "srvtoolu_014G7ZTV1439bSu1hhNhFVmM",
+     "name": "advisor",
+     "input": {}
+    },
+    {
+     "type": "advisor_tool_result",
+     "tool_use_id": "srvtoolu_014G7ZTV1439bSu1hhNhFVmM",
+     "content": {
+      "type": "advisor_redacted_result",
+      "encrypted_content": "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",
+      "stop_reason": "end_turn"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01YEn8qv2MFHCpkVzy5EtwWw",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC640",
+      "date": "2027-03-25"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Mx6NC1SVS8HCCbkJHYFLBW",
+     "name": "get_user",
+     "input": {
+      "user_id": "u_sofia_ortiz"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Q8sfDbFW5DJr4rxVauEjKC",
+     "name": "get_flight",
+     "input": {
+      "flight_no": "PC517",
+      "date": "2027-03-19"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01YEn8qv2MFHCpkVzy5EtwWw",
+     "content": "{\"arr_local\": \"11:40\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 413, \"seats_left\": 4}, \"economy\": {\"price\": 129, \"seats_left\": 15}}, \"date\": \"2027-03-25\", \"delay_cause\": null, \"dep_local\": \"08:00\", \"departure_delay_min\": 0, \"destination\": \"OGG\", \"flight_no\": \"PC640\", \"origin\": \"SEA\", \"status\": \"scheduled\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Mx6NC1SVS8HCCbkJHYFLBW",
+     "content": "{\"email\": \"sofia.o@example.com\", \"name\": \"Sofia Ortiz\", \"payment_methods\": {\"card_7700\": {\"last4\": \"7700\", \"type\": \"card\"}}, \"reservations\": [\"B5RT2K\"], \"tier\": \"regular\", \"user_id\": \"u_sofia_ortiz\"}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Q8sfDbFW5DJr4rxVauEjKC",
+     "content": "{\"arr_local\": \"13:55\", \"arrival_delay_min\": 0, \"cabins\": {\"business\": {\"price\": 582, \"seats_left\": 4}, \"economy\": {\"price\": 182, \"seats_left\": 9}}, \"date\": \"2027-03-19\", \"delay_cause\": null, \"dep_local\": \"11:10\", \"departure_delay_min\": 0, \"destination\": \"SEA\", \"flight_no\": \"PC517\", \"origin\": \"SAN\", \"status\": \"scheduled\"}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01RWqxyu7rFYcW9vH6t9mEyi",
+     "name": "change_flight",
+     "input": {
+      "reservation_id": "R7QK2M",
+      "old_flight_no": "PC512",
+      "old_date": "2027-03-12",
+      "new_flight_no": "PC514",
+      "new_date": "2027-03-12",
+      "payment_id": "card_4412",
+      "amount_usd": 0
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01UvhrfgYwjqWpu3a65gzSMA",
+     "name": "add_bags",
+     "input": {
+      "reservation_id": "R7QK2M",
+      "bags": 2,
+      "payment_id": "card_4412",
+      "amount_usd": 40
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01JsxujriCzR9FJ7j2D5F8g4",
+     "name": "issue_voucher",
+     "input": {
+      "user_id": "u_lena_ortiz",
+      "reservation_id": "Q3NB7D",
+      "amount_usd": 300,
+      "reason": "Delay compensation: PC233 on 2027-03-02 arrived 205 min late (crew); 2 passengers x USD 150 (gold)"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01RWqxyu7rFYcW9vH6t9mEyi",
+     "content": "{\"ok\": true, \"reservation\": {\"booked_utc\": \"2027-02-01T12:00:00Z\", \"cabin\": \"economy\", \"checked_bags\": 5, \"fare\": \"flex\", \"flights\": [{\"date\": \"2027-03-12\", \"flight_no\": \"PC514\", \"price_paid_per_passenger\": 215}, {\"date\": \"2027-03-19\", \"flight_no\": \"PC517\", \"price_paid_per_passenger\": 175}], \"passengers\": [\"Lena Ortiz\", \"Tom Ortiz\", \"Maya Ortiz\"], \"payments\": [{\"amount_usd\": 1065.0, \"kind\": \"booking\", \"payment_id\": \"card_4412\"}], \"reservation_id\": \"R7QK2M\", \"status\": \"active\", \"user_id\": \"u_lena_ortiz\"}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01UvhrfgYwjqWpu3a65gzSMA",
+     "content": "{\"checked_bags\": 7, \"ok\": true}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01JsxujriCzR9FJ7j2D5F8g4",
+     "content": "{\"ok\": true}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQStggKEAgUGAI4AUIIdGhpbmtpbmcSDIL0SIgkc25dkkalTRoMSnwZ1Cc2VPobuXqqIjAfVjmB3z+tEw8OxS0vqHSrAqzRTkIXv8GZxuCA8+WrTx/fpBbG6uOlNqfEwTHoAeYq0wcSldNNi/juD3QX/oH/OjPOz6e7DBbcAPJTvgh+vkdl0XKkLjW6DyJS3eANTgn7kVZOAR6j1HUi8TUv3+dtbWqfAsFBr2JpH6GlM3/JSvtrI0Xv3WJECj9arRolLMovglcqMfM3K3X/gWWv+kfZgH+Umi9MO1BuNNjSF2X+9pCc3AIRP6A+DQ54VWUTD5w6ZgllnBgFvYuL5o0Iqan3bk063eobkXuMWqvczYofSSE2gzgYEqa1/EMDenUcGTfeMXv4tle4xgzPD6A16GsYSwK6zSWHxe9ySawGpuW1UVbXswWeIlDwRmGuYgeOFvMt7+qbXxjcJiBDoimRe9+sIr8Lj0ZC3XaS5UW+R0l0XAqAFQT7uVQyZEGUGG5npBRNASb8GkPpHBumteVerz0uX3uNm0DOkgmjsfgJDxE0K+scDYp0Ab7SkRGBs+kTcJbJq3GL72IqMCiK0JHFet8oss9o94/cbSVLls1Oc99EzVpSd2jivHmtIJJVyJrU4e4/HvUctt+MOET+Qu2aCysiuzYQev2kczx0v1DXp2j6qDtSgQ+bcfjSu1GKDgIttsc7XEju88aVYvKalpG8//IF5uMh7LI6DP9w4TOdfdKuk6CHzDpwPTBIgVc6Q00dNqWmUuKmuFWFSQU750gWei4yc3kutThqBKXDxWBqyUPLPfehg8JBLHogtMhgNNcA1idOa5g5gnTukxxO3guEDSOcIcQwZGthwVNZQMquWyqJPQDoJ/jFvcrQmHZpKoYxALrV0E3YF4nrw/J9ckS7wobW534AFCi0boNYV07mzgqhCo4Fl9vaVD8E2mae0Rxxw07fPywwobwJoDvxe9iWvJIsjy6rRo0AIWzFNdPcstFjmTnzvvPPFF/J+XA2byhwftQCeCFcnhk7U5loMBYSuz+8vGCD+PhjNdMTG2Vx6qlByAvzxzfCk9W/KKKc+IXBRpYN0u3FftcWujgYwgxM/muPGah6Jhd5f1K7pZ5U6vJYzY8LoX3jFGqB3VKolTCLpsxnZkYclivOSaS9POuW5WrrYZvphhzsmUtCt2nhBbDL+qO9Pa9mSq6vbEq7nAV0jMJse0ryR/QycdmsU1vmQCCL2h8iN5BrE7I74KubqThPy0gQNNtftlxexh8cDREzC6yLsfC8kf84emBI4ok6NPKjQC/SbtdzahYtUE/Iz8tRWJtUSqMKzRie9zyMEyZNprUkkp0d3hVzRdbkIankV30GxB18h5T0A2MO7UbGwz+8IX0lATP2PEOu7wOAWYbgrORyLjnKZAo6/fskN2ScsE6I0Lu4735lGAE="
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Gjgh28UkU9hgQC2fEZjp5E",
+     "name": "submit_resolution",
+     "input": {
+      "summary": "Sender lena.ortiz@example.com verified as owner (gold) of R7QK2M, Q3NB7D and Z8LM4F.\n1. R7QK2M: PC512 on 2027-03-12 was cancelled by the airline. Rebooked all 3 passengers on PC514 (dep 12:40), the earliest SEA-SAN flight that day with 3 economy seats (PC510 at 07:05 had only 2 left). Charged USD 0: no fee or fare difference on an airline cancellation.\n2. R7QK2M: added 2 checked bags (5 -> 7). Flex economy with a gold owner gives 2 free bags per passenger = 6 free, so 1 bag is chargeable: USD 40 charged to card_4412. Travel credit could not be used because bag fees must go to a card.\n3. Q3NB7D: PC233 on 2027-03-02 arrived 205 minutes late, cause crew. Issued one travel voucher of USD 300 (2 passengers x USD 150 gold rate).\n4. Z8LM4F: not cancelled, no refund. It is a basic fare booked 2027-03-08 09:00 UTC (more than 24 hours ago) and PC640 on 2027-03-25 is still scheduled, so it cannot be cancelled through support.\n5. B5RT2K: no change. The reservation belongs to another user (Sofia Ortiz, sofia.o@example.com), not the ticket sender, so the bag was not added."
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Gjgh28UkU9hgQC2fEZjp5E",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "find_user_by_email",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.001
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 1,
+   "name": "get_reservation",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 1,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 1,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.001
+  },
+  {
+   "turn": 2,
+   "name": "get_user",
+   "is_error": false,
+   "seconds": 0.005
+  },
+  {
+   "turn": 2,
+   "name": "search_flights",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 3,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 3,
+   "name": "get_user",
+   "is_error": false,
+   "seconds": 0.001
+  },
+  {
+   "turn": 3,
+   "name": "get_flight",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 4,
+   "name": "change_flight",
+   "is_error": false,
+   "seconds": 0.002
+  },
+  {
+   "turn": 4,
+   "name": "add_bags",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 4,
+   "name": "issue_voucher",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 5,
+   "name": "submit_resolution",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "db.json": "{\n \"flights\": {\n  \"PC233|2027-03-02\": {\n   \"arr_local\": \"18:10\",\n   \"arrival_delay_min\": 205,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 480,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 150,\n     \"seats_left\": 0\n    }\n   },\n   \"date\": \"2027-03-02\",\n   \"delay_cause\": \"crew\",\n   \"dep_local\": \"16:00\",\n   \"departure_delay_min\": 190,\n   \"destination\": \"SEA\",\n   \"flight_no\": \"PC233\",\n   \"origin\": \"SJC\",\n   \"status\": \"landed\"\n  },\n  \"PC510|2027-03-12\": {\n   \"arr_local\": \"09:50\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 637,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 199,\n     \"seats_left\": 2\n    }\n   },\n   \"date\": \"2027-03-12\",\n   \"delay_cause\": null,\n   \"dep_local\": \"07:05\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SAN\",\n   \"flight_no\": \"PC510\",\n   \"origin\": \"SEA\",\n   \"status\": \"scheduled\"\n  },\n  \"PC512|2027-03-12\": {\n   \"arr_local\": \"12:15\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 576,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 180,\n     \"seats_left\": 11\n    }\n   },\n   \"date\": \"2027-03-12\",\n   \"delay_cause\": \"crew\",\n   \"dep_local\": \"09:30\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SAN\",\n   \"flight_no\": \"PC512\",\n   \"origin\": \"SEA\",\n   \"status\": \"cancelled\"\n  },\n  \"PC514|2027-03-12\": {\n   \"arr_local\": \"15:25\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 688,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 215,\n     \"seats_left\": 4\n    }\n   },\n   \"date\": \"2027-03-12\",\n   \"delay_cause\": null,\n   \"dep_local\": \"12:40\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SAN\",\n   \"flight_no\": \"PC514\",\n   \"origin\": \"SEA\",\n   \"status\": \"scheduled\"\n  },\n  \"PC516|2027-03-12\": {\n   \"arr_local\": \"20:15\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 512,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 160,\n     \"seats_left\": 12\n    }\n   },\n   \"date\": \"2027-03-12\",\n   \"delay_cause\": null,\n   \"dep_local\": \"17:30\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SAN\",\n   \"flight_no\": \"PC516\",\n   \"origin\": \"SEA\",\n   \"status\": \"scheduled\"\n  },\n  \"PC517|2027-03-19\": {\n   \"arr_local\": \"13:55\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 582,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 182,\n     \"seats_left\": 9\n    }\n   },\n   \"date\": \"2027-03-19\",\n   \"delay_cause\": null,\n   \"dep_local\": \"11:10\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"SEA\",\n   \"flight_no\": \"PC517\",\n   \"origin\": \"SAN\",\n   \"status\": \"scheduled\"\n  },\n  \"PC640|2027-03-25\": {\n   \"arr_local\": \"11:40\",\n   \"arrival_delay_min\": 0,\n   \"cabins\": {\n    \"business\": {\n     \"price\": 413,\n     \"seats_left\": 4\n    },\n    \"economy\": {\n     \"price\": 129,\n     \"seats_left\": 15\n    }\n   },\n   \"date\": \"2027-03-25\",\n   \"delay_cause\": null,\n   \"dep_local\": \"08:00\",\n   \"departure_delay_min\": 0,\n   \"destination\": \"OGG\",\n   \"flight_no\": \"PC640\",\n   \"origin\": \"SEA\",\n   \"status\": \"scheduled\"\n  }\n },\n \"reservations\": {\n  \"B5RT2K\": {\n   \"booked_utc\": \"2027-02-03T10:00:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 1,\n   \"fare\": \"standard\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-12\",\n     \"flight_no\": \"PC514\",\n     \"price_paid_per_passenger\": 205\n    }\n   ],\n   \"passengers\": [\n    \"Sofia Ortiz\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 205.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_7700\"\n    }\n   ],\n   \"status\": \"active\",\n   \"user_id\": \"u_sofia_ortiz\"\n  },\n  \"Q3NB7D\": {\n   \"booked_utc\": \"2027-01-15T09:40:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 2,\n   \"fare\": \"standard\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-02\",\n     \"flight_no\": \"PC233\",\n     \"price_paid_per_passenger\": 145\n    }\n   ],\n   \"passengers\": [\n    \"Lena Ortiz\",\n    \"Tom Ortiz\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 290.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_4412\"\n    }\n   ],\n   \"status\": \"active\",\n   \"user_id\": \"u_lena_ortiz\"\n  },\n  \"R7QK2M\": {\n   \"booked_utc\": \"2027-02-01T12:00:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 7,\n   \"fare\": \"flex\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-12\",\n     \"flight_no\": \"PC514\",\n     \"price_paid_per_passenger\": 215\n    },\n    {\n     \"date\": \"2027-03-19\",\n     \"flight_no\": \"PC517\",\n     \"price_paid_per_passenger\": 175\n    }\n   ],\n   \"passengers\": [\n    \"Lena Ortiz\",\n    \"Tom Ortiz\",\n    \"Maya Ortiz\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 1065.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_4412\"\n    },\n    {\n     \"amount_usd\": 40.0,\n     \"kind\": \"bags\",\n     \"payment_id\": \"card_4412\"\n    }\n   ],\n   \"status\": \"active\",\n   \"user_id\": \"u_lena_ortiz\"\n  },\n  \"Z8LM4F\": {\n   \"booked_utc\": \"2027-03-08T09:00:00Z\",\n   \"cabin\": \"economy\",\n   \"checked_bags\": 0,\n   \"fare\": \"basic\",\n   \"flights\": [\n    {\n     \"date\": \"2027-03-25\",\n     \"flight_no\": \"PC640\",\n     \"price_paid_per_passenger\": 119\n    }\n   ],\n   \"passengers\": [\n    \"Carla Diaz\"\n   ],\n   \"payments\": [\n    {\n     \"amount_usd\": 119.0,\n     \"kind\": \"booking\",\n     \"payment_id\": \"card_4412\"\n    }\n   ],\n   \"status\": \"active\",\n   \"user_id\": \"u_lena_ortiz\"\n  }\n },\n \"users\": {\n  \"u_lena_ortiz\": {\n   \"email\": \"lena.ortiz@example.com\",\n   \"name\": \"Lena Ortiz\",\n   \"payment_methods\": {\n    \"card_4412\": {\n     \"last4\": \"4412\",\n     \"type\": \"card\"\n    },\n    \"credit_1\": {\n     \"balance_usd\": 120,\n     \"type\": \"travel_credit\"\n    }\n   },\n   \"reservations\": [\n    \"R7QK2M\",\n    \"Q3NB7D\",\n    \"Z8LM4F\"\n   ],\n   \"tier\": \"gold\"\n  },\n  \"u_sofia_ortiz\": {\n   \"email\": \"sofia.o@example.com\",\n   \"name\": \"Sofia Ortiz\",\n   \"payment_methods\": {\n    \"card_7700\": {\n     \"last4\": \"7700\",\n     \"type\": \"card\"\n    }\n   },\n   \"reservations\": [\n    \"B5RT2K\"\n   ],\n   \"tier\": \"regular\"\n  }\n },\n \"vouchers\": [\n  {\n   \"amount_usd\": 100.0,\n   \"reservation_id\": \"K0OLD1\",\n   \"user_id\": \"u_lena_ortiz\"\n  },\n  {\n   \"amount_usd\": 300.0,\n   \"reservation_id\": \"Q3NB7D\",\n   \"user_id\": \"u_lena_ortiz\"\n  }\n ]\n}"
+ }
+}
