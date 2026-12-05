@@ -1,4 +1,4 @@
-"""Compose RESULTS.md from data/report.json (scripts/report.py) and the ledgers. Numbers come only from the data.
+"""Compose the data sections of RESULTS.md (written to data/results_generated.md) from data/report.json (scripts/report.py) and the ledgers. Numbers come only from the data.
 Run after: python -m scripts.report.   Run: python -m scripts.results_md"""
 import json
 import os
@@ -88,9 +88,10 @@ def main():
     L += ["", "## Per-step tables", "", "The tables give the core mean and its run-to-run range, the breadth score, "
           "cost per correct answer, consult and Jev rates, and mean cost per run for every set-up. They are in "
           "`data/report_tables.md`.", ""]
-    with open(os.path.join(ROOT, "RESULTS.md"), "w") as f:
+    out = os.path.join(ROOT, "data", "results_generated.md")
+    with open(out, "w") as f:
         f.write("\n".join(L) + "\n")
-    print("wrote RESULTS.md (data sections); add findings and limits by hand from these numbers")
+    print("wrote data/results_generated.md (data sections used in RESULTS.md; RESULTS.md itself is not overwritten)")
 
 
 if __name__ == "__main__":

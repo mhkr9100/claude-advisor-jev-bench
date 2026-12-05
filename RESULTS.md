@@ -12,8 +12,8 @@ results hold to our knowledge, as of December 2026.
   - Under the pre-registered rule, **every step, and the long task, is "uninformative"**: the best solo set-up scored
     95% or more there. So these tasks cannot say which set-up is best.
   - Sonnet, Opus and Fable alone were correct on all 39 of their runs (19 tasks: 10 core x 3 rounds + 9 breadth).
-- **No set-up beat its model alone.**
-  - Adding an advisor, or Jev, never raised a model's overall mean score above its solo score.
+- **No set-up scored above its model alone, but on these tasks only Haiku had room to improve.**
+  - Sonnet, Opus and Fable alone were at the ceiling, so an advisor or Jev could not show a gain for them.
   - Share of runs fully correct, by set-up kind:
 
     | model | solo | solo + Jev | advisor | advisor + Jev |
@@ -22,12 +22,33 @@ results hold to our knowledge, as of December 2026.
     | Sonnet | 100% | 100% | 95.7% | 99.1% |
     | Opus | 100% | 100% | 100% | 98.7% |
     | Fable | 100% | 100% | 100% | 100% |
-- **The advisor raised cost per correct answer for every model.**
-  - Haiku: $0.0013 alone vs $0.0048 with an advisor.
-  - Sonnet: $0.0177 vs $0.0235.
-  - Opus: $0.0302 vs $0.0496.
-  - Fable: $0.109 vs $0.239.
-  - The best value on every step was a Haiku set-up.
+
+  - Haiku, the one model below the ceiling, scored about the same with or without an advisor: 89.7–92.3% of runs
+    correct across its four kinds.
+  - Haiku, Sonnet and Opus executors consulted on only 2–14% of runs. So in practice the advisor was exercised mainly
+    when Fable advised Fable.
+- **Advisor set-ups cost more per correct answer for every model.**
+
+  | model | alone | with an advisor |
+  |---|---|---|
+  | Haiku | $0.0013 | $0.0048 |
+  | Sonnet | $0.0177 | $0.0235 |
+  | Opus | $0.0302 | $0.0496 |
+  | Fable | $0.109 | $0.239 |
+
+  - The extra cost per run in advisor set-ups (excluding +Jev) splits as follows:
+
+    | executor | from advisor iterations | from extra executor tokens |
+    |---|---|---|
+    | Haiku | about 91% | about 9% |
+    | Sonnet | about 51% | about 49% |
+    | Opus | about 35% | about 65% |
+    | Fable | about 68% | about 32% |
+
+  - Extra executor tokens come from the advisor prompt and tool definition (+1,301 tokens per request) and from
+    re-reads after a consult.
+  - Descriptive only, because every step is flagged uninformative and PLAN section 10 rule 3 keeps flagged rankings
+    out of conclusions: the lowest cost per correct answer on every step was a Haiku set-up.
 - **Executors seldom consulted the advisor, even though they were asked to.**
   - Fable executors consulted on 100% of runs. Opus did on 12–14%, Haiku on 2–12% and Sonnet on 3–8%.
   - Advice is encrypted, so we cannot say what it contained.
@@ -86,16 +107,37 @@ Every number below is computed by `scripts/report.py` and `scripts/results_md.py
 | fable | advisor | 39 | 100% | 39 | 100% | 100% | - | $0.2392 | $0.2392 |
 | fable | advisor+jev | 39 | 100% | 39 | 100% | 100% | 0% | $0.2336 | $0.2336 |
 
-## Per-step tables
 
-The tables give the core mean and its run-to-run range, the breadth score, cost per correct answer, consult and Jev rates, and mean cost per run for every set-up. They are in `data/report_tables.md`.
 
+## Per-step quality by set-up kind
+
+Each cell shows the core mean over the three rounds, the run-to-run range across rounds in brackets (min–max of the
+round means), and then the breadth score after the slash (one run per set-up). Each kind pools its set-ups: solo and
+solo + Jev pool 4 set-ups, advisor and advisor + Jev pool 10.
+
+| step | solo | solo + Jev | advisor | advisor + Jev |
+|---|---|---|---|---|
+| 1 requirements | 99.0% (97–100) / 100% | 97.9% (97–100) / 100% | 98.3% (98–100) / 100% | 96.2% (95–98) / 100% |
+| 2 data analysis | 100% (100–100) / 100% | 100% (100–100) / 100% | 96.7% (90–100) / 90% | 98.3% (95–100) / 100% |
+| 3 spec and acceptance | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% |
+| 4 implementation | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% |
+| 5 testing | 100% (100–100) / 100% | 100% (100–100) / 100% | 99.8% (99–100) / 100% | 100% (100–100) / 100% |
+| 6 code review | 97.6% (96–100) / 100% | 98.8% (96–100) / 100% | 95.7% (93–99) / 99% | 96.0% (96–97) / 100% |
+| 7 fix and re-review | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% |
+| 8 docs and release | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% | 100% (100–100) / 100% |
+| 9 operations | 100% (100–100) / 100% | 91.7% (75–100) / 100% | 90.0% (70–100) / 100% | 96.7% (90–100) / 100% |
+| long task | 100% (100–100) / - | 100% (100–100) / - | 100% (100–100) / - | 100% (100–100) / - |
+
+- **Per-set-up tables:** core mean, range, breadth, cost per correct answer, consult and Jev rates, and mean cost
+  per run are in `data/report_tables.md`.
+- **Also pre-registered, in `data/report.json`:** the combined per-step score (core mean averaged with breadth) and
+  cost per correct answer over core plus breadth.
 
 ## How the advisor and Jev were used
 
 - **Per-model rates:** the consult rates are in the table above. "Consulted" means the executor emitted an advisor
-  call. "Delivered" means the advisor sub-inference ran. Three calls were emitted alongside the final submit call and
-  never ran.
+  call. "Delivered" means the advisor sub-inference ran. Three calls never ran, all from Haiku executors: they were
+  emitted in the same response as the final submit call (s3_core twice, s2_breadth once), and the run ended.
 - **Truncation:** advisor output stopped at `max_tokens` (2,048) on 31 of 120 Fable-advisor calls and 1 of 7
   Sonnet-advisor calls. No Opus or Haiku advisor call was truncated.
 - **Jev:** no model called `ask_jev` in any run. The Jev set-ups therefore differ from their counterparts only by
@@ -115,7 +157,8 @@ The tables give the core mean and its run-to-run range, the breadth score, cost 
   - Sonnet about 1,600–1,800;
   - Opus about 1,500–1,750;
   - Fable about 3,000–3,400.
-  - Mean advisor output per run in Fable-advised set-ups: about 1,900–2,060 tokens.
+  - Mean advisor output per run: about 1,970 tokens for Fable executors advised by Fable, and 593 over all
+    Fable-advised runs (most executors rarely consulted).
 - **Wall time** includes Batch queueing (median 340–500 s per run for every set-up), so it does not measure model
   speed.
 
@@ -153,8 +196,8 @@ The tables give the core mean and its run-to-run range, the breadth score, cost 
 - **τ² dropped:** τ²-bench was dropped because of the cost of a simulated customer; its adapter is published unused.
 - **Consult prompting:** every advisor set-up used Anthropic's suggested consultation prompt. Hemanth decided this,
   following Anthropic's finding that executors rarely consult when not asked.
-- **Order change:** the order changed mid-run (amendment A2). 230 runs and part of the in-flight work happened before
-  the change; all are kept and flagged `pre_amendment`.
+- **Order change:** the order changed mid-run (amendment A2). All 313 round-1 runs had sent their first request before
+  the change: 280 core and 33 breadth, of which 230 had finished. All are kept and flagged `pre_amendment`.
 - **Batch API:** every request used the Batch API, so per-request latency is not observable.
 - **Who wrote what:** the plan, harness, tasks, checks, analysis code and this text were written by Claude agents
   (Claude Code, Claude Opus 5.5) working for Hemanth. Hemanth approved the plan and decided the design and order

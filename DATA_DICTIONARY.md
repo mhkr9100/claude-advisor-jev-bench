@@ -85,6 +85,9 @@ Summing `cost_usd` over the executor and advisor_iteration rows of a request giv
 - `check_validation.json`: the gold / empty / wrong-solution validation of every grader, run before any paid call.
 - `sizing_token_counts.json`, `sizing.json`: exact first-request token counts and the sizing arithmetic.
 - `plumbing_check/`: the one disclosed plumbing check (request, response, report, ledger). Never counted in results.
-- `runner.log`: the runner's log.
+- `runner.log`: the runner's log. `runner_log_before_A2.log` is the copy of the log taken when the runner was stopped
+  for amendment A2.
+- `report.json`, `report_tables.md`: output of `scripts/report.py`, the pre-registered analysis plus the A3
+  sensitivity. `results_generated.md`: the data sections of RESULTS.md, from `scripts/results_md.py`.
 
 No file contains an API key. Every commit is scanned with `scripts/secret_scan.py`.

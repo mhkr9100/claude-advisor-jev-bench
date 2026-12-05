@@ -15,8 +15,10 @@ model runs alone, with Jev available, with Anthropic's advisor tool, or with bot
 
 - **Runs:** 1,092 runs (3 core rounds plus 1 breadth round, all 28 set-ups) through the Batch API.
 - **Spend:** Anthropic $44.52 billing estimate ($53.24 on the cap meter); Jev $0.00001.
-- **Results:** see `RESULTS.md`. In short, every set-up was at the quality ceiling on these tasks; advisors raised
-  cost without raising quality; no model called Jev.
+- **Results:** see `RESULTS.md`. In short:
+  - every step was flagged uninformative, because the models alone were at the quality ceiling on these tasks;
+  - advisor set-ups cost more;
+  - no model called Jev.
 
 The documents to read:
 
