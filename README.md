@@ -20,6 +20,13 @@ model runs alone, with Jev available, with Anthropic's advisor tool, or with bot
   - advisor set-ups cost more;
   - no model called Jev.
 
+**Hard extension (amendment A4, 5 Dec 2026):**
+
+- **What ran:** 14 non-Jev set-ups on 4 harder tasks.
+- **Status:** stopped in round 3 when the API key was revoked.
+- **Results:** see `RESULTS-HARD.md`. The harder tasks were also at the ceiling: 139 of 140 complete-cell runs were
+  correct.
+
 The documents to read:
 
 - `PLAN.md`: the pre-registration (design, settings, sizing, scoring rules), written before any paid call;

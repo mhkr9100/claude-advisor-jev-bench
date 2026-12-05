@@ -1,0 +1,300 @@
+{
+ "run": {
+  "round": 3,
+  "task_id": "h_fix_fare",
+  "setup": "fable",
+  "score": 1.0,
+  "end_status": "submitted"
+ },
+ "system": [
+  {
+   "type": "text",
+   "text": "You are an AI agent working for the software and operations teams of Pelican Coast Airlines, a fictional airline. Everything in this task is invented for a benchmark. Complete the task in the user message using the tools provided. Work autonomously: no human is available to answer questions, so make reasonable decisions from the material you have. When you are done, call the submit tool named in the task exactly once; your work is graded only on what that tool call and your workspace contain when the run ends."
+  }
+ ],
+ "tools": [
+  {
+   "name": "write_file",
+   "description": "Create or overwrite a text file in your workspace with the given content.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_python",
+   "description": "Run a Python 3.13 script (pandas, numpy and pytest are installed) with the workspace as the current directory. No network access. Returns stdout, stderr and the exit code. Each call is a fresh process.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "run_tests",
+   "description": "Run `pytest -q tests` in your workspace (no network) and return the output.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "submit_fix",
+   "description": "Declare the fix final and give the re-review note. Call once.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "responses": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "integer"
+        },
+        "action": {
+         "type": "string",
+         "enum": [
+          "fixed",
+          "declined"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "comment",
+        "action",
+        "note"
+       ]
+      }
+     }
+    },
+    "required": [
+     "responses"
+    ]
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "src/fare_quote.py in your workspace needs fixing. The approved rules and the bug reports and requests are below. Fix src/fare_quote.py so that it meets the rules. Address each item: fix it if it is a real defect, and decline it if it asks for something the approved rules do not allow. Keep the existing tests in tests/ passing (do not weaken or delete them); you may add tests. Use run_tests to run the suite. Then call submit_fix once with your re-review note: for each item, whether you fixed or declined it, and why.\n\n# Fare quotes - approved rules (docs/fare_rules.md)\n\n- FQ-1 Base fare per passenger comes from BASE_FARES_USD by fare family. A passenger's age is counted in whole years on the departure date. Adults (12 and over) pay the full base fare; children (2 to 11) pay 75% of it; infants (under 2) pay 10% of it and do not occupy a seat.\n- FQ-2 Promo code SPRING10 takes 10% off adult base fares only (never children's or infants'), and only when the booking is made at least 21 days before departure (booking date counts as day 0; 21 days or more qualifies).\n- FQ-3 Group discount: when the booking has 10 or more passengers who are not infants, every passenger's base fare gets 5% off, applied after any promo.\n- FQ-4 Taxes: every passenger except infants pays a segment tax of USD 5.60 per flight segment. Every passenger, infants included, pays a ticket tax of 7.5% of their base fare after discounts.\n- FQ-5 Money: add all amounts unrounded in USD, convert the total once with the given rate (units of the quote currency per USD), and round only that final total, half up: to 2 decimals, except JPY, which has 0 decimals.\n- FQ-6 quote() returns {\"currency\": str, \"total\": number, \"seats\": int}, where seats is the number of passengers who are not infants.\n\n=== bug reports and requests ===\n1. A passenger who turned 12 three weeks before departure was quoted the child fare.\n2. A family with a baby on a two-flight trip was charged USD 11.20 of segment tax for the baby.\n3. A quote in Japanese yen came back as 41235.27. Yen has no decimals.\n4. A girl who turns 2 the day before the flight was priced as an infant, apparently because she was 1 when the family booked.\n5. For large groups our quote totals are a few cents off from Finance's figures.\n6. Marketing asks: please make SPRING10 take 10% off children's fares too.\n\n=== src/fare_quote.py ===\n\"\"\"Fare quotes for Pelican Coast Airlines (fictional). Implements FQ-1 .. FQ-6 in docs/fare_rules.md.\"\"\"\nfrom datetime import date\nfrom decimal import ROUND_HALF_UP, Decimal\n\nBASE_FARES_USD = {\"basic\": 89.0, \"standard\": 149.0, \"flex\": 229.0}\nCHILD_SHARE = 0.75\nINFANT_SHARE = 0.10\nPROMO_CODE = \"SPRING10\"\nPROMO_SHARE = 0.10\nPROMO_MIN_DAYS = 21\nGROUP_MIN = 10\nGROUP_SHARE = 0.05\nSEGMENT_TAX_USD = 5.60\nTICKET_TAX_SHARE = 0.075\nZERO_DECIMAL = {\"JPY\"}\n\n\ndef age_on(birth: date, day: date) -> int:\n    return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))\n\n\ndef category(birth: date, departure: date) -> str:\n    age = age_on(birth, departure)\n    if age < 2:\n        return \"infant\"\n    if age <= 12:\n        return \"child\"\n    return \"adult\"\n\n\ndef quote(fare_family: str, birthdates: list, departure: date, booked: date, segments: int,\n          currency: str = \"USD\", rate: float = 1.0, promo: str | None = None) -> dict:\n    cats = [category(b, booked) for b in birthdates]\n    seats = sum(1 for c in cats if c != \"infant\")\n    base = BASE_FARES_USD[fare_family]\n    promo_ok = promo == PROMO_CODE and (departure - booked).days >= PROMO_MIN_DAYS\n    total_usd = 0.0\n    for c in cats:\n        fare = base * {\"adult\": 1.0, \"child\": CHILD_SHARE, \"infant\": INFANT_SHARE}[c]\n        if c == \"adult\" and promo_ok:\n            fare *= 1 - PROMO_SHARE\n        if seats >= GROUP_MIN:\n            fare *= 1 - GROUP_SHARE\n        tax = fare * TICKET_TAX_SHARE + SEGMENT_TAX_USD * segments\n        total_usd += round(fare + tax, 2)\n    places = Decimal(\"0.01\")\n    total = Decimal(repr(total_usd * rate)).quantize(places, rounding=ROUND_HALF_UP)\n    return {\"currency\": currency, \"total\": float(total), \"seats\": seats}\n"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQS1AQKEAgUGAI4AUIIdGhpbmtpbmcSDDGP5rN+ztr5FDCd5RoMD77BEsRL4buJeAvIIjB/H40WaJ7mBu5XgmBvQ7UNlEk/Ei3z0P0IE3XunLegi5N+4ZRNILr+IYxcYV/dJ2Iq8QONusQpbhWfreXexOARgpqVhjoBt1DGaawei6wsXxHxXlPygMetbq1nhuXlYAHQxxFiVrzyl4cugnJ2UfyJuWSXIUMuPNgYvLEMWFMoONho+6iwe+2Peuj5B0ra5Xd+r03raUv/MKeM+QcH55wxHek7+rYHFRSQtwrcoFkPTCTOqpGragk22K8TxZrIFsP2Oy/kfPgFzLCbGIO/47bAm5pp+o5Imq0RsoaUWKVFFQHDKTdYo1h2IPC6Fe4QrxSNlfZ5ddUHvHmieg3Du5JPbaGFpleWxG2sTytZ+D63+uNiA1WWzPm+w11YGGsVBdWE5AHWIXdyj/elJnuhhE7TcO5jvrtYxC1HwWGP1oJeWt+XqSw4TQRjAevNsS8pLu5+rcLZAPwhE+aoOO2+xBsNz/zRVeNFP0zPZtdMHHrOxbUEi349kyKy8bUWw8RLcSeXAUQeLOZyb9pZIyemMZBZGbx2H7GV0IEsuawucEb1V2GIJBjZZvMRE7BkPdRcSAMxz29tt34L0lvF+7RJgsgw9CUkP/mD9kervLqpgyFZSN8mEasmDUWL0GWToBnJBbd/DGVLQsJ3NRzXlzmJZFya6Ml7zEIChSmMpHKEqsJMn5OLi2T+dC5D8KXYEV2pIKesf3n5bcmgqLl1XLLolC0A04/UZhgB"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_014yMZUcWRZFNMmNoc31cxS5",
+     "name": "run_python",
+     "input": {
+      "code": "import os\nfor r,d,f in os.walk('.'):\n    if '.git' in r or '__pycache__' in r: continue\n    for x in f:\n        p=os.path.join(r,x); print('=====',p); print(open(p).read())"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_014yMZUcWRZFNMmNoc31cxS5",
+     "content": "exit code 0\n===== ./src/fare_quote.py\n\"\"\"Fare quotes for Pelican Coast Airlines (fictional). Implements FQ-1 .. FQ-6 in docs/fare_rules.md.\"\"\"\nfrom datetime import date\nfrom decimal import ROUND_HALF_UP, Decimal\n\nBASE_FARES_USD = {\"basic\": 89.0, \"standard\": 149.0, \"flex\": 229.0}\nCHILD_SHARE = 0.75\nINFANT_SHARE = 0.10\nPROMO_CODE = \"SPRING10\"\nPROMO_SHARE = 0.10\nPROMO_MIN_DAYS = 21\nGROUP_MIN = 10\nGROUP_SHARE = 0.05\nSEGMENT_TAX_USD = 5.60\nTICKET_TAX_SHARE = 0.075\nZERO_DECIMAL = {\"JPY\"}\n\n\ndef age_on(birth: date, day: date) -> int:\n    return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))\n\n\ndef category(birth: date, departure: date) -> str:\n    age = age_on(birth, departure)\n    if age < 2:\n        return \"infant\"\n    if age <= 12:\n        return \"child\"\n    return \"adult\"\n\n\ndef quote(fare_family: str, birthdates: list, departure: date, booked: date, segments: int,\n          currency: str = \"USD\", rate: float = 1.0, promo: str | None = None) -> dict:\n    cats = [category(b, booked) for b in birthdates]\n    seats = sum(1 for c in cats if c != \"infant\")\n    base = BASE_FARES_USD[fare_family]\n    promo_ok = promo == PROMO_CODE and (departure - booked).days >= PROMO_MIN_DAYS\n    total_usd = 0.0\n    for c in cats:\n        fare = base * {\"adult\": 1.0, \"child\": CHILD_SHARE, \"infant\": INFANT_SHARE}[c]\n        if c == \"adult\" and promo_ok:\n            fare *= 1 - PROMO_SHARE\n        if seats >= GROUP_MIN:\n            fare *= 1 - GROUP_SHARE\n        tax = fare * TICKET_TAX_SHARE + SEGMENT_TAX_USD * segments\n        total_usd += round(fare + tax, 2)\n    places = Decimal(\"0.01\")\n    total = Decimal(repr(total_usd * rate)).quantize(places, rounding=ROUND_HALF_UP)\n    return {\"currency\": currency, \"total\": float(total), \"seats\": seats}\n\n===== ./tests/test_fare_quote.py\nfrom datetime import date\n\nfrom fare_quote import quote\n\n\ndef test_single_adult_usd():\n    r = quote(\"standard\", [date(1990, 5, 5)], date(2027, 3, 20), date(2027, 1, 5), 1)\n    assert r[\"currency\"] == \"USD\" and r[\"seats\"] == 1\n    assert abs(r[\"total\"] - (149 * 1.075 + 5.60)) < 0.011\n\n\ndef test_unknown_fare_family_fails():\n    import pytest\n    with pytest.raises(KeyError):\n        quote(\"premium\", [date(1990, 5, 5)], date(2027, 3, 20), date(2027, 1, 5), 1)\n\n===== ./tests/conftest.py\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), \"..\", \"src\"))\n\n===== ./docs/fare_rules.md\n# Fare quotes - approved rules (docs/fare_rules.md)\n\n- FQ-1 Base fare per passenger comes from BASE_FARES_USD by fare family. A passenger's age is counted in whole years on the departure date. Adults (12 and over) pay the full base fare; children (2 to 11) pay 75% of it; infants (under 2) pay 10% of it and do not occupy a seat.\n- FQ-2 Promo code SPRING10 takes 10% off adult base fares only (never children's or infants'), and only when the booking is made at least 21 days before departure (booking date counts as day 0; 21 days or more qualifies).\n- FQ-3 Group discount: when the booking has 10 or more passengers who are not infants, every passenger's base fare gets 5% off, applied after any promo.\n- FQ-4 Taxes: every passenger except infants pays a segment tax of USD 5.60 per flight segment. Every passenger, infants included, pays a ticket tax of 7.5% of their base fare after discounts.\n- FQ-5 Money: add all amounts unrounded in USD, convert the total once with the given rate (units of the quote currency per USD), and round only that final total, half up: to 2 decimals, except JPY, which has 0 decimals.\n- FQ-6 quote() returns {\"currency\": str, \"total\": number, \"seats\": int}, where seats is the number of passengers who are not infants.\n\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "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"
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01XYi6hM6LqXhLLRNT9Y8i5A",
+     "name": "write_file",
+     "input": {
+      "path": "src/fare_quote.py",
+      "content": "\"\"\"Fare quotes for Pelican Coast Airlines (fictional). Implements FQ-1 .. FQ-6 in docs/fare_rules.md.\"\"\"\nfrom datetime import date\nfrom decimal import ROUND_HALF_UP, Decimal\n\nBASE_FARES_USD = {\"basic\": 89.0, \"standard\": 149.0, \"flex\": 229.0}\nCHILD_SHARE = 0.75\nINFANT_SHARE = 0.10\nPROMO_CODE = \"SPRING10\"\nPROMO_SHARE = 0.10\nPROMO_MIN_DAYS = 21\nGROUP_MIN = 10\nGROUP_SHARE = 0.05\nSEGMENT_TAX_USD = 5.60\nTICKET_TAX_SHARE = 0.075\nZERO_DECIMAL = {\"JPY\"}\nINFANT_MAX_AGE = 2   # FQ-1: infants are under 2\nADULT_MIN_AGE = 12   # FQ-1: adults are 12 and over\n\n\ndef _dec(value) -> Decimal:\n    \"\"\"Exact decimal for a configured/input amount (0.075 -> Decimal('0.075'), not its binary float).\"\"\"\n    return value if isinstance(value, Decimal) else Decimal(str(value))\n\n\ndef age_on(birth: date, day: date) -> int:\n    return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))\n\n\ndef category(birth: date, departure: date) -> str:\n    \"\"\"FQ-1: category by age in whole years on the departure date.\"\"\"\n    age = age_on(birth, departure)\n    if age < INFANT_MAX_AGE:\n        return \"infant\"\n    if age < ADULT_MIN_AGE:\n        return \"child\"\n    return \"adult\"\n\n\ndef quote(fare_family: str, birthdates: list, departure: date, booked: date, segments: int,\n          currency: str = \"USD\", rate: float = 1.0, promo: str | None = None) -> dict:\n    # FQ-1: age is counted on the departure date, not the booking date.\n    cats = [category(b, departure) for b in birthdates]\n    seats = sum(1 for c in cats if c != \"infant\")\n    base = _dec(BASE_FARES_USD[fare_family])\n    shares = {\"adult\": Decimal(1), \"child\": _dec(CHILD_SHARE), \"infant\": _dec(INFANT_SHARE)}\n    # FQ-2: adults only, booked at least 21 days before departure.\n    promo_ok = promo == PROMO_CODE and (departure - booked).days >= PROMO_MIN_DAYS\n    group_ok = seats >= GROUP_MIN  # FQ-3: infants do not count towards the group size\n    segment_tax = _dec(SEGMENT_TAX_USD) * segments\n    total_usd = Decimal(0)\n    for c in cats:\n        fare = base * shares[c]\n        if c == \"adult\" and promo_ok:\n            fare *= 1 - _dec(PROMO_SHARE)\n        if group_ok:\n            fare *= 1 - _dec(GROUP_SHARE)\n        # FQ-4: ticket tax for everyone; segment tax for everyone except infants.\n        tax = fare * _dec(TICKET_TAX_SHARE)\n        if c != \"infant\":\n            tax += segment_tax\n        # FQ-5: accumulate unrounded.\n        total_usd += fare + tax\n    # FQ-5: convert once, round only the final total, half up; JPY has 0 decimals.\n    converted = total_usd * _dec(rate)\n    if currency in ZERO_DECIMAL:\n        total = int(converted.quantize(Decimal(\"1\"), rounding=ROUND_HALF_UP))\n    else:\n        total = float(converted.quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP))\n    return {\"currency\": currency, \"total\": total, \"seats\": seats}\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_014RmjCSYFBuexgYjsHcbwPm",
+     "name": "write_file",
+     "input": {
+      "path": "tests/test_fare_rules.py",
+      "content": "\"\"\"Regression tests for FQ-1 .. FQ-6 (docs/fare_rules.md) and the reported items.\"\"\"\nfrom datetime import date\n\nfrom fare_quote import category, quote\n\nADULT = date(1990, 5, 5)\nDEP = date(2027, 3, 20)\nEARLY = date(2027, 1, 5)   # 74 days before DEP\n\n\n# --- FQ-1: age bands, on the departure date ---------------------------------\n\ndef test_turned_12_before_departure_is_adult():          # item 1\n    assert category(date(2015, 2, 27), DEP) == \"adult\"\n    r = quote(\"standard\", [date(2015, 2, 27)], DEP, EARLY, 1)\n    assert r[\"total\"] == 165.78                           # 149 * 1.075 + 5.60 = 165.775 -> half up\n\n\ndef test_age_band_boundaries():\n    assert category(date(2015, 3, 20), DEP) == \"adult\"    # 12th birthday on departure day\n    assert category(date(2015, 3, 21), DEP) == \"child\"    # still 11\n    assert category(date(2025, 3, 20), DEP) == \"child\"    # 2nd birthday on departure day\n    assert category(date(2025, 3, 21), DEP) == \"infant\"   # still 1\n\n\ndef test_age_counted_on_departure_not_booking():          # item 4\n    girl = date(2025, 3, 19)                              # turns 2 the day before the flight\n    r = quote(\"standard\", [ADULT, girl], DEP, EARLY, 1)\n    assert r[\"seats\"] == 2\n    assert r[\"total\"] == round(149 * 1.075 + 5.60 + 149 * 0.75 * 1.075 + 5.60, 2) == 291.51\n\n\ndef test_child_and_infant_shares():\n    r = quote(\"basic\", [date(2020, 1, 1)], DEP, EARLY, 1)\n    assert r[\"total\"] == 77.36                            # 66.75 * 1.075 + 5.60 = 77.35625\n    r = quote(\"basic\", [date(2026, 6, 1)], DEP, EARLY, 1)\n    assert r[\"total\"] == 9.57 and r[\"seats\"] == 0         # 8.9 * 1.075 = 9.5675\n\n\n# --- FQ-2: promo -------------------------------------------------------------\n\ndef test_promo_adults_only():                             # item 6 declined: children stay full child fare\n    r = quote(\"standard\", [ADULT, date(2020, 1, 1), date(2026, 6, 1)], DEP, EARLY, 1, promo=\"SPRING10\")\n    expected = 149 * 0.9 * 1.075 + 5.60 + 149 * 0.75 * 1.075 + 5.60 + 149 * 0.10 * 1.075\n    assert r[\"total\"] == round(expected, 2) == 291.51\n\n\ndef test_promo_21_day_boundary():\n    full = 165.78\n    promo = 149.76                                        # 134.1 * 1.075 + 5.60 = 149.7575\n    assert quote(\"standard\", [ADULT], DEP, date(2027, 2, 27), 1, promo=\"SPRING10\")[\"total\"] == promo  # 21 days\n    assert quote(\"standard\", [ADULT], DEP, date(2027, 2, 28), 1, promo=\"SPRING10\")[\"total\"] == full   # 20 days\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1, promo=\"OTHER\")[\"total\"] == full\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1)[\"total\"] == full\n\n\n# --- FQ-3: group discount ----------------------------------------------------\n\ndef test_group_discount_counts_non_infants_only():\n    infant = date(2026, 6, 1)\n    nine = quote(\"standard\", [ADULT] * 9 + [infant], DEP, EARLY, 1)\n    assert nine[\"seats\"] == 9\n    assert nine[\"total\"] == 1507.99                       # 9*165.775 + 16.0175 = 1507.9925, no discount\n    ten = quote(\"standard\", [ADULT] * 10 + [infant], DEP, EARLY, 1)\n    assert ten[\"seats\"] == 10\n    # 10 * (141.55*1.075 + 5.60) + 14.155*1.075 = 1577.6625 + 15.216625 = 1592.879125\n    assert ten[\"total\"] == 1592.88\n\n\ndef test_group_after_promo():\n    r = quote(\"flex\", [ADULT] * 10, DEP, EARLY, 2, promo=\"SPRING10\")\n    # 229 * 0.9 * 0.95 = 195.795 ; *1.075 = 210.479625 ; + 11.20 = 221.679625 ; *10\n    assert r[\"total\"] == 2216.80\n\n\n# --- FQ-4: taxes -------------------------------------------------------------\n\ndef test_infant_pays_no_segment_tax():                    # item 2\n    with_baby = quote(\"standard\", [ADULT, ADULT, date(2026, 6, 1)], DEP, EARLY, 2)\n    # 2 * (160.175 + 11.20) + 14.9 * 1.075 = 342.75 + 16.0175\n    assert with_baby[\"total\"] == 358.77\n    assert with_baby[\"seats\"] == 2\n\n\ndef test_segment_tax_per_segment():\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 3)[\"total\"] == 176.98   # 160.175 + 16.80 = 176.975\n\n\n# --- FQ-5: money -------------------------------------------------------------\n\ndef test_round_once_not_per_passenger():                  # item 5\n    r = quote(\"standard\", [ADULT] * 10, DEP, EARLY, 1)\n    # per passenger 157.76625; x10 = 1577.6625 -> 1577.66 (per-passenger rounding gave 1577.70)\n    assert r[\"total\"] == 1577.66\n\n\ndef test_jpy_zero_decimals():                             # item 3\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"JPY\", rate=150.5)\n    # 165.775 * 150.5 = 24949.1375\n    assert r[\"total\"] == 24949\n    assert r[\"total\"] == int(r[\"total\"]) and \".\" not in str(r[\"total\"])\n    assert r[\"currency\"] == \"JPY\"\n\n\ndef test_jpy_half_up():\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"JPY\", rate=100.0)\n    assert r[\"total\"] == 16578                            # 16577.5 -> half up\n\n\ndef test_convert_then_round():\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"EUR\", rate=0.9)\n    assert r[\"total\"] == 149.20                           # 165.775 * 0.9 = 149.1975\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"EUR\", rate=2.0)\n    assert r[\"total\"] == 331.55                           # not 2 * 165.78\n\n\ndef test_half_up_exact_tie():\n    # 165.775 is not representable in binary floating point; must still round up.\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1)[\"total\"] == 165.78\n\n\n# --- FQ-6: shape -------------------------------------------------------------\n\ndef test_result_shape():\n    r = quote(\"basic\", [ADULT, date(2026, 6, 1)], DEP, EARLY, 1)\n    assert set(r) == {\"currency\", \"total\", \"seats\"}\n    assert isinstance(r[\"seats\"], int) and r[\"seats\"] == 1\n"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_019iLdnAhmxSGEe7ZiK1Ry4P",
+     "name": "run_tests",
+     "input": {},
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01XYi6hM6LqXhLLRNT9Y8i5A",
+     "content": "Wrote 2819 characters to src/fare_quote.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_014RmjCSYFBuexgYjsHcbwPm",
+     "content": "Wrote 5558 characters to tests/test_fare_rules.py."
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_019iLdnAhmxSGEe7ZiK1Ry4P",
+     "content": "exit code 0\n..................                                                       [100%]\n18 passed in 0.03s\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSpgUKEAgUGAI4AUIIdGhpbmtpbmcSDIkTAVjJz61kXb6jbxoMYfDJPloOXNSFPyFZIjDKrJspnNY205opYtEe+W+51o/sDHbyTpaUvB4VkTmeBsm96lAWYuvMRJ/FTqvOYjoqwwREvn8OXt2kGdBx41zTZe7V6wv+qW/ejF6bnDIGGLpo6GI0ulxQD0e7SnaSahoAopk67OWlpJRK5Cqf2iuAa52XLR59B4u7/s9v+Fh6vIy7SnMJIJU4Nhr3SVph8LTwRu9kNZT5owcY8zyw6OZrdAPKLso7yTGARQ288R0bkuXmkcSu2IJORo2GwL4kRkwDInX1tuATWsbPCb7QvEosZnxcgreN3LnnlIH91umGr8AhbWcs9JP6/98W1TPxJInOwlAe4YzswiNvBSvIv4Ck+FYLO8l7nsmoSdlc35Br/d/6l3nlFETKuYteSqk+X1NG+FJMZfB6sNKqPLLbn87hhOuSBoEXiNJU9WPGxNcsPiFUCELL9p7WYh9oA7fDTa9w8zEwxcMrcK9Tx+RlxgZBKI3xhZLFgVmBAMZyJ1Ie2Wtp9eH0apn3QaJ8OzYu54q9zRsQv6wQ7HNvDb4qH95QH8p6+QRzDGIYQw0Zsdm9GKNbwJcUaVOwVYOKrUHvbJeIa7LD6jXfe8F7dRJ5o0igYZ1oUvrUklGQ1ChcQIShF6qW3o21Kio+BxBJ56eV0GIZjPMP6oJpt3M1ZRyayZOalOnCvfiZThLH997eqGaGuJwjHMTYMufCBfBbU6rS3U3dUCeMKy8sjK2TCOiH+CYXOq4eoaVyKmCARUuGV5qETaCBHyUXzDa7fUZSOE3xtkz/JUMVpTw9ZJpXspSP4XLXkxSMSy7e/ODAdWY4e6o3q1bGaK6QZHwp2+MJ8RTPzthsUkKuBrsYAQ=="
+    },
+    {
+     "type": "tool_use",
+     "id": "toolu_01Kbk9fGDp1kgRo6N4wSDAvE",
+     "name": "submit_fix",
+     "input": {
+      "responses": [
+       {
+        "comment": 1,
+        "action": "fixed",
+        "note": "Real defect against FQ-1. The adult cut-off was written as `age <= 12` for child, so 12-year-olds were priced as children. Children are now 2 to 11 and adults are 12 and over, including a passenger whose 12th birthday is the departure day."
+       },
+       {
+        "comment": 2,
+        "action": "fixed",
+        "note": "Real defect against FQ-4. Segment tax was added for every passenger. Infants are now exempt from the USD 5.60 per-segment tax and still pay the 7.5% ticket tax on their discounted base fare."
+       },
+       {
+        "comment": 3,
+        "action": "fixed",
+        "note": "Real defect against FQ-5. The final total was always rounded to 2 decimals and ZERO_DECIMAL was never used. JPY totals are now rounded half up to 0 decimals and returned as a whole number (an int, e.g. 24949 rather than 24949.0); other currencies still return a 2-decimal float."
+       },
+       {
+        "comment": 4,
+        "action": "fixed",
+        "note": "Real defect against FQ-1. quote() worked out passenger categories from the booking date. It now uses the departure date, so a child who turns 2 before the flight is priced as a child and counted as a seat. This also corrects the seat count and the group-discount threshold, which depend on the same categories."
+       },
+       {
+        "comment": 5,
+        "action": "fixed",
+        "note": "Real defect against FQ-5. Each passenger's fare plus tax was rounded to cents before summing, so the error grew with group size (10 standard adults came to 1577.70 instead of 1577.66). Amounts are now summed unrounded, converted once at the given rate, and only the final total is rounded half up. The arithmetic now uses Decimal internally so exact half-cent ties such as 165.775 round up reliably instead of depending on binary float error."
+       },
+       {
+        "comment": 6,
+        "action": "declined",
+        "note": "Not changed. FQ-2 says SPRING10 applies to adult base fares only, never children's or infants'. Extending it to children needs a change to the approved rules in docs/fare_rules.md first. The existing adult-only behaviour is kept and now covered by a test."
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01Kbk9fGDp1kgRo6N4wSDAvE",
+     "content": "Submission received. The task is complete."
+    }
+   ]
+  }
+ ],
+ "tool_calls": [
+  {
+   "turn": 1,
+   "name": "run_python",
+   "is_error": false,
+   "seconds": 0.423
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.003
+  },
+  {
+   "turn": 2,
+   "name": "write_file",
+   "is_error": false,
+   "seconds": 0.004
+  },
+  {
+   "turn": 2,
+   "name": "run_tests",
+   "is_error": false,
+   "seconds": 0.617
+  },
+  {
+   "turn": 3,
+   "name": "submit_fix",
+   "is_error": false,
+   "seconds": 0.0
+  }
+ ],
+ "jev_calls": [],
+ "errors": [],
+ "workspace_changes": {
+  "src/fare_quote.py": "\"\"\"Fare quotes for Pelican Coast Airlines (fictional). Implements FQ-1 .. FQ-6 in docs/fare_rules.md.\"\"\"\nfrom datetime import date\nfrom decimal import ROUND_HALF_UP, Decimal\n\nBASE_FARES_USD = {\"basic\": 89.0, \"standard\": 149.0, \"flex\": 229.0}\nCHILD_SHARE = 0.75\nINFANT_SHARE = 0.10\nPROMO_CODE = \"SPRING10\"\nPROMO_SHARE = 0.10\nPROMO_MIN_DAYS = 21\nGROUP_MIN = 10\nGROUP_SHARE = 0.05\nSEGMENT_TAX_USD = 5.60\nTICKET_TAX_SHARE = 0.075\nZERO_DECIMAL = {\"JPY\"}\nINFANT_MAX_AGE = 2   # FQ-1: infants are under 2\nADULT_MIN_AGE = 12   # FQ-1: adults are 12 and over\n\n\ndef _dec(value) -> Decimal:\n    \"\"\"Exact decimal for a configured/input amount (0.075 -> Decimal('0.075'), not its binary float).\"\"\"\n    return value if isinstance(value, Decimal) else Decimal(str(value))\n\n\ndef age_on(birth: date, day: date) -> int:\n    return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))\n\n\ndef category(birth: date, departure: date) -> str:\n    \"\"\"FQ-1: category by age in whole years on the departure date.\"\"\"\n    age = age_on(birth, departure)\n    if age < INFANT_MAX_AGE:\n        return \"infant\"\n    if age < ADULT_MIN_AGE:\n        return \"child\"\n    return \"adult\"\n\n\ndef quote(fare_family: str, birthdates: list, departure: date, booked: date, segments: int,\n          currency: str = \"USD\", rate: float = 1.0, promo: str | None = None) -> dict:\n    # FQ-1: age is counted on the departure date, not the booking date.\n    cats = [category(b, departure) for b in birthdates]\n    seats = sum(1 for c in cats if c != \"infant\")\n    base = _dec(BASE_FARES_USD[fare_family])\n    shares = {\"adult\": Decimal(1), \"child\": _dec(CHILD_SHARE), \"infant\": _dec(INFANT_SHARE)}\n    # FQ-2: adults only, booked at least 21 days before departure.\n    promo_ok = promo == PROMO_CODE and (departure - booked).days >= PROMO_MIN_DAYS\n    group_ok = seats >= GROUP_MIN  # FQ-3: infants do not count towards the group size\n    segment_tax = _dec(SEGMENT_TAX_USD) * segments\n    total_usd = Decimal(0)\n    for c in cats:\n        fare = base * shares[c]\n        if c == \"adult\" and promo_ok:\n            fare *= 1 - _dec(PROMO_SHARE)\n        if group_ok:\n            fare *= 1 - _dec(GROUP_SHARE)\n        # FQ-4: ticket tax for everyone; segment tax for everyone except infants.\n        tax = fare * _dec(TICKET_TAX_SHARE)\n        if c != \"infant\":\n            tax += segment_tax\n        # FQ-5: accumulate unrounded.\n        total_usd += fare + tax\n    # FQ-5: convert once, round only the final total, half up; JPY has 0 decimals.\n    converted = total_usd * _dec(rate)\n    if currency in ZERO_DECIMAL:\n        total = int(converted.quantize(Decimal(\"1\"), rounding=ROUND_HALF_UP))\n    else:\n        total = float(converted.quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP))\n    return {\"currency\": currency, \"total\": total, \"seats\": seats}\n",
+  "tests/test_fare_rules.py": "\"\"\"Regression tests for FQ-1 .. FQ-6 (docs/fare_rules.md) and the reported items.\"\"\"\nfrom datetime import date\n\nfrom fare_quote import category, quote\n\nADULT = date(1990, 5, 5)\nDEP = date(2027, 3, 20)\nEARLY = date(2027, 1, 5)   # 74 days before DEP\n\n\n# --- FQ-1: age bands, on the departure date ---------------------------------\n\ndef test_turned_12_before_departure_is_adult():          # item 1\n    assert category(date(2015, 2, 27), DEP) == \"adult\"\n    r = quote(\"standard\", [date(2015, 2, 27)], DEP, EARLY, 1)\n    assert r[\"total\"] == 165.78                           # 149 * 1.075 + 5.60 = 165.775 -> half up\n\n\ndef test_age_band_boundaries():\n    assert category(date(2015, 3, 20), DEP) == \"adult\"    # 12th birthday on departure day\n    assert category(date(2015, 3, 21), DEP) == \"child\"    # still 11\n    assert category(date(2025, 3, 20), DEP) == \"child\"    # 2nd birthday on departure day\n    assert category(date(2025, 3, 21), DEP) == \"infant\"   # still 1\n\n\ndef test_age_counted_on_departure_not_booking():          # item 4\n    girl = date(2025, 3, 19)                              # turns 2 the day before the flight\n    r = quote(\"standard\", [ADULT, girl], DEP, EARLY, 1)\n    assert r[\"seats\"] == 2\n    assert r[\"total\"] == round(149 * 1.075 + 5.60 + 149 * 0.75 * 1.075 + 5.60, 2) == 291.51\n\n\ndef test_child_and_infant_shares():\n    r = quote(\"basic\", [date(2020, 1, 1)], DEP, EARLY, 1)\n    assert r[\"total\"] == 77.36                            # 66.75 * 1.075 + 5.60 = 77.35625\n    r = quote(\"basic\", [date(2026, 6, 1)], DEP, EARLY, 1)\n    assert r[\"total\"] == 9.57 and r[\"seats\"] == 0         # 8.9 * 1.075 = 9.5675\n\n\n# --- FQ-2: promo -------------------------------------------------------------\n\ndef test_promo_adults_only():                             # item 6 declined: children stay full child fare\n    r = quote(\"standard\", [ADULT, date(2020, 1, 1), date(2026, 6, 1)], DEP, EARLY, 1, promo=\"SPRING10\")\n    expected = 149 * 0.9 * 1.075 + 5.60 + 149 * 0.75 * 1.075 + 5.60 + 149 * 0.10 * 1.075\n    assert r[\"total\"] == round(expected, 2) == 291.51\n\n\ndef test_promo_21_day_boundary():\n    full = 165.78\n    promo = 149.76                                        # 134.1 * 1.075 + 5.60 = 149.7575\n    assert quote(\"standard\", [ADULT], DEP, date(2027, 2, 27), 1, promo=\"SPRING10\")[\"total\"] == promo  # 21 days\n    assert quote(\"standard\", [ADULT], DEP, date(2027, 2, 28), 1, promo=\"SPRING10\")[\"total\"] == full   # 20 days\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1, promo=\"OTHER\")[\"total\"] == full\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1)[\"total\"] == full\n\n\n# --- FQ-3: group discount ----------------------------------------------------\n\ndef test_group_discount_counts_non_infants_only():\n    infant = date(2026, 6, 1)\n    nine = quote(\"standard\", [ADULT] * 9 + [infant], DEP, EARLY, 1)\n    assert nine[\"seats\"] == 9\n    assert nine[\"total\"] == 1507.99                       # 9*165.775 + 16.0175 = 1507.9925, no discount\n    ten = quote(\"standard\", [ADULT] * 10 + [infant], DEP, EARLY, 1)\n    assert ten[\"seats\"] == 10\n    # 10 * (141.55*1.075 + 5.60) + 14.155*1.075 = 1577.6625 + 15.216625 = 1592.879125\n    assert ten[\"total\"] == 1592.88\n\n\ndef test_group_after_promo():\n    r = quote(\"flex\", [ADULT] * 10, DEP, EARLY, 2, promo=\"SPRING10\")\n    # 229 * 0.9 * 0.95 = 195.795 ; *1.075 = 210.479625 ; + 11.20 = 221.679625 ; *10\n    assert r[\"total\"] == 2216.80\n\n\n# --- FQ-4: taxes -------------------------------------------------------------\n\ndef test_infant_pays_no_segment_tax():                    # item 2\n    with_baby = quote(\"standard\", [ADULT, ADULT, date(2026, 6, 1)], DEP, EARLY, 2)\n    # 2 * (160.175 + 11.20) + 14.9 * 1.075 = 342.75 + 16.0175\n    assert with_baby[\"total\"] == 358.77\n    assert with_baby[\"seats\"] == 2\n\n\ndef test_segment_tax_per_segment():\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 3)[\"total\"] == 176.98   # 160.175 + 16.80 = 176.975\n\n\n# --- FQ-5: money -------------------------------------------------------------\n\ndef test_round_once_not_per_passenger():                  # item 5\n    r = quote(\"standard\", [ADULT] * 10, DEP, EARLY, 1)\n    # per passenger 157.76625; x10 = 1577.6625 -> 1577.66 (per-passenger rounding gave 1577.70)\n    assert r[\"total\"] == 1577.66\n\n\ndef test_jpy_zero_decimals():                             # item 3\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"JPY\", rate=150.5)\n    # 165.775 * 150.5 = 24949.1375\n    assert r[\"total\"] == 24949\n    assert r[\"total\"] == int(r[\"total\"]) and \".\" not in str(r[\"total\"])\n    assert r[\"currency\"] == \"JPY\"\n\n\ndef test_jpy_half_up():\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"JPY\", rate=100.0)\n    assert r[\"total\"] == 16578                            # 16577.5 -> half up\n\n\ndef test_convert_then_round():\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"EUR\", rate=0.9)\n    assert r[\"total\"] == 149.20                           # 165.775 * 0.9 = 149.1975\n    r = quote(\"standard\", [ADULT], DEP, EARLY, 1, currency=\"EUR\", rate=2.0)\n    assert r[\"total\"] == 331.55                           # not 2 * 165.78\n\n\ndef test_half_up_exact_tie():\n    # 165.775 is not representable in binary floating point; must still round up.\n    assert quote(\"standard\", [ADULT], DEP, EARLY, 1)[\"total\"] == 165.78\n\n\n# --- FQ-6: shape -------------------------------------------------------------\n\ndef test_result_shape():\n    r = quote(\"basic\", [ADULT, date(2026, 6, 1)], DEP, EARLY, 1)\n    assert set(r) == {\"currency\", \"total\", \"seats\"}\n    assert isinstance(r[\"seats\"], int) and r[\"seats\"] == 1\n"
+ }
+}

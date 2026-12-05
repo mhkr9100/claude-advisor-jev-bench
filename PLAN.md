@@ -579,3 +579,16 @@ gave 20/20 (`data/hard_ext/check_validation.json`):
 - `harness/agent.py`, `harness/records.py`: the phase override and a task-level request limit.
 - `harness/mock.py`: the hard tasks.
 - `scripts/report_hard.py`, `scripts/validate_checks.py --hard`, `scripts/dump_prompts.py --hard`.
+
+### A5 — 2026-12-05 19:30 UTC: extension stopped by an external key failure (no design change)
+
+- **What happened:** at about 19:20 UTC the Anthropic key began returning "401 invalid x-api-key" on every
+  endpoint, including the free batch list. The runner exited on the error, and no error was scored.
+- **State at the stop:**
+  - Extension round 3 is complete for `h_impl_pov` and `h_impl_rest_api`.
+  - `h_fix_fare` has 13 of 14 runs finished; `h_ops_long` has 0 of 14.
+  - One submitted batch (2 requests) is uncollected.
+- **Data used:** under the equal-data rule, the two incomplete round-3 cells are excluded.
+- **If the key is restored** before the wall-clock stop: the runner resumes (the submitted batch is polled, not
+  re-sent), and RESULTS-HARD.md is regenerated.
+- **Spend:** metered spend at the stop was $62.59 (cap meter), plus at most the 2 uncollected requests.
